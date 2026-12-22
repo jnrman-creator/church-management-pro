@@ -425,17 +425,43 @@ module.exports=async(req,res)=>{
   }
   if(action==='communications'&&method==='GET'){
    if(!isManager(user))return json(res,403,{error:'Administrator permission is required.'});
-   const q=await pool.query('SELECT id,channel,recipient,subject,status,created_at,sent_at,error_message FROM communication_outbox WHERE church_id=$1 ORDER BY created_at DESC LIMIT 200',[user.church_id]);
-   return json(res,200,{messages:q.rows,email_configured:!!process.env.RESEND_API_KEY,sms_configured:!!process.env.HUBTEL_CLIENT_ID&&!!process.env.HUBTEL_CLIENT_SECRET});
+   const q=await pool.query('SELECT id,channel,recipient,subject,status,created_at,sent_at,error_message,provider_message_id FROM communication_outbox WHERE church_id=$1 ORDER BY created_at DESC LIMIT 200',[user.church_id]);
+   return json(res,200,{messages:q.rows,email_configured:!!process.env.RESEND_API_KEY&&!!process.env.RESEND_FROM_EMAIL,sms_configured:!!process.env.HUBTEL_SMS_CLIENT_ID&&!!process.env.HUBTEL_SMS_CLIENT_SECRET&&!!process.env.HUBTEL_SMS_SENDER_ID});
   }
   if(action==='communications'&&method==='POST'){
    if(!isManager(user))return json(res,403,{error:'Administrator permission is required.'});
-   const b=await bodyOf(req);
-   if(!['email','sms'].includes(b.channel)||!String(b.recipient||'').trim()||!String(b.body||'').trim())return json(res,400,{error:'Channel, recipient and message body are required.'});
-   const configured=b.channel==='email'?!!process.env.RESEND_API_KEY:!!process.env.HUBTEL_CLIENT_ID&&!!process.env.HUBTEL_CLIENT_SECRET;
-   if(!configured)return json(res,503,{error:b.channel==='email'?'Email provider is not configured. Add RESEND_API_KEY.':'SMS provider is not configured. Add HUBTEL_CLIENT_ID and HUBTEL_CLIENT_SECRET.'});
-   const q=await pool.query("INSERT INTO communication_outbox(church_id,channel,recipient,subject,body,status,created_by) VALUES($1,$2,$3,$4,$5,'queued',$6) RETURNING id,channel,recipient,status,created_at",[user.church_id,b.channel,String(b.recipient).trim(),b.subject||null,String(b.body),user.id]);
-   return json(res,202,{message:q.rows[0],note:'Message queued. A provider worker still needs to deliver queued messages.'});
+   const b=await bodyOf(req),channel=String(b.channel||''),recipient=String(b.recipient||'').trim(),messageBody=String(b.body||'').trim(),subject=String(b.subject||'').trim();
+   if(!['email','sms'].includes(channel)||!recipient||!messageBody)return json(res,400,{error:'Channel, recipient and message body are required.'});
+   if(channel==='email'&&(!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(recipient)||!subject))return json(res,400,{error:'Enter a valid email address and email subject.'});
+   if(channel==='sms'&&!/^\\+?[0-9]{9,15}$/.test(recipient.replace(/[\\s()-]/g,'')))return json(res,400,{error:'Enter a valid phone number with country code, e.g. 233XXXXXXXXX.'});
+   const configured=channel==='email'?!!process.env.RESEND_API_KEY&&!!process.env.RESEND_FROM_EMAIL:!!process.env.HUBTEL_SMS_CLIENT_ID&&!!process.env.HUBTEL_SMS_CLIENT_SECRET&&!!process.env.HUBTEL_SMS_SENDER_ID;
+   if(!configured)return json(res,503,{error:channel==='email'?'Email delivery is not configured. Add RESEND_API_KEY and RESEND_FROM_EMAIL in Vercel.':'SMS delivery is not configured. Add HUBTEL_SMS_CLIENT_ID, HUBTEL_SMS_CLIENT_SECRET and HUBTEL_SMS_SENDER_ID in Vercel.'});
+   const q=await pool.query("INSERT INTO communication_outbox(church_id,channel,recipient,subject,body,status,created_by) VALUES($1,$2,$3,$4,$5,'queued',$6) RETURNING id,channel,recipient,status,created_at",[user.church_id,channel,recipient,subject||null,messageBody,user.id]);
+   const item=q.rows[0];
+   try{
+    let providerId=null;
+    if(channel==='email'){
+     const sent=await fetch('https://api.resend.com/emails',{method:'POST',headers:{Authorization:'Bearer '+process.env.RESEND_API_KEY,'Content-Type':'application/json','Idempotency-Key':item.id},body:JSON.stringify({from:process.env.RESEND_FROM_EMAIL,to:[recipient],subject,text:messageBody})});
+     const payload=await sent.json().catch(()=>({}));
+     if(!sent.ok||!payload.id)throw new Error(payload.message||payload.error||('Email provider rejected the request (HTTP '+sent.status+').'));
+     providerId=payload.id;
+    }else{
+     const phone=recipient.replace(/[\\s()-]/g,'').replace(/^\\+/,'');
+     const auth=Buffer.from(process.env.HUBTEL_SMS_CLIENT_ID+':'+process.env.HUBTEL_SMS_CLIENT_SECRET).toString('base64');
+     const sent=await fetch('https://sms.hubtel.com/v1/messages/send',{method:'POST',headers:{Authorization:'Basic '+auth,'Content-Type':'application/json'},body:JSON.stringify({From:process.env.HUBTEL_SMS_SENDER_ID,To:phone,Content:messageBody})});
+     const payload=await sent.json().catch(()=>({}));
+     if(!sent.ok||!(payload.status===0||payload.status==='0'||payload.messageId))throw new Error(payload.statusDescription||payload.message||('SMS provider rejected the request (HTTP '+sent.status+').'));
+     providerId=payload.messageId||null;
+    }
+    const done=await pool.query("UPDATE communication_outbox SET status='sent',provider_message_id=$1,sent_at=NOW(),error_message=NULL WHERE id=$2 AND church_id=$3 RETURNING id,channel,recipient,subject,status,created_at,sent_at,provider_message_id",[providerId,item.id,user.church_id]);
+    await audit(pool,user.church_id,user.id,'communication.sent','communication_outbox',item.id,{channel});
+    return json(res,200,{message:done.rows[0],note:'Provider accepted the message for delivery.'});
+   }catch(deliveryError){
+    const safeError=String(deliveryError.message||'Delivery failed').slice(0,500);
+    const failed=await pool.query("UPDATE communication_outbox SET status='failed',error_message=$1 WHERE id=$2 AND church_id=$3 RETURNING id,channel,recipient,subject,status,created_at,error_message",[safeError,item.id,user.church_id]);
+    await audit(pool,user.church_id,user.id,'communication.failed','communication_outbox',item.id,{channel,error:safeError});
+    return json(res,502,{message:failed.rows[0],error:safeError});
+   }
   }
 
 
