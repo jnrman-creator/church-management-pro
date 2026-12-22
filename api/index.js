@@ -89,12 +89,12 @@ module.exports=async(req,res)=>{
     const u=await client.query('INSERT INTO app_users(full_name,email,password_hash) VALUES($1,$2,$3) RETURNING id,email,full_name',[name,email,await bcrypt.hash(password,12)]);
     const base=slugify(church),slug=base+'-'+crypto.randomBytes(3).toString('hex');
     const c=await client.query('INSERT INTO churches(name,slug) VALUES($1,$2) RETURNING id,name',[church,slug]);
-    await client.query(\`INSERT INTO chart_accounts(church_id,code,name,account_type,is_system)
+    await client.query(`INSERT INTO chart_accounts(church_id,code,name,account_type,is_system)
       VALUES($1,'1000','Cash on Hand','asset',true),($1,'1010','Bank Account','asset',true),($1,'1020','Mobile Money','asset',true),
       ($1,'1200','Accounts Receivable','asset',true),($1,'2000','Accounts Payable','liability',true),($1,'2100','Restricted Funds Held','liability',true),
       ($1,'3000','Opening / Accumulated Funds','equity',true),($1,'4000','Tithes','income',true),($1,'4010','Offerings','income',true),
       ($1,'4020','Donations','income',true),($1,'4030','Other Church Income','income',true),($1,'5000','Administration Expenses','expense',true),
-      ($1,'5010','Ministry Expenses','expense',true),($1,'5020','Welfare and Benevolence','expense',true),($1,'5030','Utilities and Maintenance','expense',true)\`,[c.rows[0].id]);
+      ($1,'5010','Ministry Expenses','expense',true),($1,'5020','Welfare and Benevolence','expense',true),($1,'5030','Utilities and Maintenance','expense',true)`,[c.rows[0].id]);
     await client.query("INSERT INTO church_memberships(church_id,user_id,role,status) VALUES($1,$2,'owner','active')",[c.rows[0].id,u.rows[0].id]);
     const branch=await client.query("INSERT INTO branches(church_id,name,code,is_headquarters) VALUES($1,'Headquarters','HQ',TRUE) RETURNING id",[c.rows[0].id]);
     await client.query("INSERT INTO branch_memberships(branch_id,user_id,role) VALUES($1,$2,'owner')",[branch.rows[0].id,u.rows[0].id]);
@@ -156,10 +156,10 @@ module.exports=async(req,res)=>{
 
   if(action==='households'&&method==='GET'){
    const f=branchScope(user,'h');
-   const q=await pool.query(\`SELECT h.id,h.household_name,h.address,h.branch_id,h.primary_contact_member_id,h.created_at,
+   const q=await pool.query(`SELECT h.id,h.household_name,h.address,h.branch_id,h.primary_contact_member_id,h.created_at,
       COUNT(hm.member_id)::int AS member_count
       FROM households h LEFT JOIN household_members hm ON hm.household_id=h.id
-      WHERE \${f.sql} GROUP BY h.id ORDER BY h.household_name LIMIT 500\`,f.values);
+      WHERE \${f.sql} GROUP BY h.id ORDER BY h.household_name LIMIT 500`,f.values);
    return json(res,200,{households:q.rows});
   }
   if(action==='households'&&method==='POST'){
@@ -182,10 +182,10 @@ module.exports=async(req,res)=>{
   }
   if(action==='household-members'&&method==='GET'){
    const id=new URL(req.url,'https://app.invalid').searchParams.get('household_id');
-   const q=await pool.query(\`SELECT hm.member_id,hm.relationship,hm.is_guardian,hm.is_primary_contact,
+   const q=await pool.query(`SELECT hm.member_id,hm.relationship,hm.is_guardian,hm.is_primary_contact,
       m.member_no,m.first_name,m.last_name,m.phone,m.email
       FROM household_members hm JOIN households h ON h.id=hm.household_id
-      JOIN members m ON m.id=hm.member_id WHERE h.id=$1 AND h.church_id=$2 ORDER BY hm.is_primary_contact DESC,m.first_name,m.last_name\`,[id,user.church_id]);
+      JOIN members m ON m.id=hm.member_id WHERE h.id=$1 AND h.church_id=$2 ORDER BY hm.is_primary_contact DESC,m.first_name,m.last_name`,[id,user.church_id]);
    return json(res,200,{members:q.rows});
   }
   if(action==='household-members'&&method==='POST'){
@@ -199,9 +199,9 @@ module.exports=async(req,res)=>{
    return json(res,201,{ok:true});
   }
   if(action==='groups'&&method==='GET'){
-   const q=await pool.query(\`SELECT g.*,COUNT(gm.member_id)::int AS member_count
+   const q=await pool.query(`SELECT g.*,COUNT(gm.member_id)::int AS member_count
     FROM ministry_groups g LEFT JOIN ministry_group_members gm ON gm.group_id=g.id AND gm.status='active'
-    WHERE g.church_id=$1 GROUP BY g.id ORDER BY g.name\`,[user.church_id]);
+    WHERE g.church_id=$1 GROUP BY g.id ORDER BY g.name`,[user.church_id]);
    return json(res,200,{groups:q.rows});
   }
   if(action==='groups'&&method==='POST'){
@@ -214,9 +214,9 @@ module.exports=async(req,res)=>{
    return json(res,201,{group:q.rows[0]});
   }
   if(action==='group-members'&&method==='GET'){
-   const q=await pool.query(\`SELECT gm.*,m.first_name,m.last_name,m.phone,m.email,g.name AS group_name
+   const q=await pool.query(`SELECT gm.*,m.first_name,m.last_name,m.phone,m.email,g.name AS group_name
     FROM ministry_group_members gm JOIN ministry_groups g ON g.id=gm.group_id
-    JOIN members m ON m.id=gm.member_id WHERE g.church_id=$1 ORDER BY g.name,m.first_name\`,[user.church_id]);
+    JOIN members m ON m.id=gm.member_id WHERE g.church_id=$1 ORDER BY g.name,m.first_name`,[user.church_id]);
    return json(res,200,{members:q.rows});
   }
   if(action==='group-members'&&method==='POST'){
@@ -229,10 +229,10 @@ module.exports=async(req,res)=>{
    return json(res,201,{ok:true});
   }
   if(action==='volunteers'&&method==='GET'){
-   const q=await pool.query(\`SELECT v.*,m.first_name,m.last_name,g.name AS group_name,e.title AS event_title
+   const q=await pool.query(`SELECT v.*,m.first_name,m.last_name,g.name AS group_name,e.title AS event_title
     FROM volunteer_assignments v JOIN members m ON m.id=v.member_id
     LEFT JOIN ministry_groups g ON g.id=v.group_id LEFT JOIN events e ON e.id=v.event_id
-    WHERE v.church_id=$1 ORDER BY v.starts_at DESC NULLS LAST LIMIT 500\`,[user.church_id]);
+    WHERE v.church_id=$1 ORDER BY v.starts_at DESC NULLS LAST LIMIT 500`,[user.church_id]);
    return json(res,200,{volunteers:q.rows});
   }
   if(action==='volunteers'&&method==='POST'){
@@ -245,22 +245,22 @@ module.exports=async(req,res)=>{
    return json(res,201,{assignment:q.rows[0]});
   }
   if(action==='child-checkins'&&method==='GET'){
-   const q=await pool.query(\`SELECT cc.id,cc.service_name,cc.checked_in_at,cc.status,cc.pickup_name,
+   const q=await pool.query(`SELECT cc.id,cc.service_name,cc.checked_in_at,cc.status,cc.pickup_name,
     cm.first_name AS child_first_name,cm.last_name AS child_last_name,
     gm.first_name AS guardian_first_name,gm.last_name AS guardian_last_name
     FROM child_checkins cc JOIN members cm ON cm.id=cc.child_member_id
     JOIN members gm ON gm.id=cc.guardian_member_id
-    WHERE cc.church_id=$1 AND cc.status='checked_in' ORDER BY cc.checked_in_at DESC LIMIT 200\`,[user.church_id]);
+    WHERE cc.church_id=$1 AND cc.status='checked_in' ORDER BY cc.checked_in_at DESC LIMIT 200`,[user.church_id]);
    return json(res,200,{checkins:q.rows});
   }
   if(action==='child-checkins'&&method==='POST'){
    if(!['owner','admin','pastor','staff'].includes(user.role))return json(res,403,{error:'Staff permission is required.'});
    const b=await bodyOf(req),child=b.child_member_id,guardian=b.guardian_member_id;
    if(!child||!guardian||child===guardian||!String(b.service_name||'').trim()||!String(b.pickup_name||'').trim())return json(res,400,{error:'Child, guardian, service and authorised pickup name are required.'});
-   const relation=await pool.query(\`SELECT 1 FROM household_members child
+   const relation=await pool.query(`SELECT 1 FROM household_members child
     JOIN household_members guardian ON guardian.household_id=child.household_id
     JOIN households h ON h.id=child.household_id
-    WHERE child.member_id=$1 AND guardian.member_id=$2 AND guardian.is_guardian=true AND h.church_id=$3 LIMIT 1\`,[child,guardian,user.church_id]);
+    WHERE child.member_id=$1 AND guardian.member_id=$2 AND guardian.is_guardian=true AND h.church_id=$3 LIMIT 1`,[child,guardian,user.church_id]);
    if(!relation.rowCount)return json(res,403,{error:'The selected guardian is not authorised for this child in the same household.'});
    const code=String(crypto.randomInt(100000,1000000));
    const q=await pool.query('INSERT INTO child_checkins(church_id,branch_id,child_member_id,guardian_member_id,service_name,pickup_name,pickup_code_hash,checked_in_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id,service_name,checked_in_at,status',[user.church_id,user.branch_id||null,child,guardian,String(b.service_name).trim(),String(b.pickup_name).trim(),sha(code),user.id]);
@@ -283,10 +283,10 @@ module.exports=async(req,res)=>{
   }
   if(action==='accounting-journals'&&method==='GET'){
    if(!['owner','admin','accountant'].includes(user.role))return json(res,403,{error:'Finance permission is required.'});
-   const q=await pool.query(\`SELECT j.id,j.entry_date,j.reference,j.description,j.status,j.created_at,
+   const q=await pool.query(`SELECT j.id,j.entry_date,j.reference,j.description,j.status,j.created_at,
      COALESCE(SUM(l.debit),0)::numeric AS debit_total,COALESCE(SUM(l.credit),0)::numeric AS credit_total
      FROM journal_entries j LEFT JOIN journal_lines l ON l.entry_id=j.id
-     WHERE j.church_id=$1 GROUP BY j.id ORDER BY j.entry_date DESC,j.created_at DESC LIMIT 500\`,[user.church_id]);
+     WHERE j.church_id=$1 GROUP BY j.id ORDER BY j.entry_date DESC,j.created_at DESC LIMIT 500`,[user.church_id]);
    return json(res,200,{journals:q.rows});
   }
   if(action==='accounting-journals'&&method==='POST'){
@@ -322,12 +322,12 @@ module.exports=async(req,res)=>{
   }
   if(action==='accounting-trial-balance'&&method==='GET'){
    if(!['owner','admin','accountant'].includes(user.role))return json(res,403,{error:'Finance permission is required.'});
-   const q=await pool.query(\`SELECT a.id,a.code,a.name,a.account_type,
+   const q=await pool.query(`SELECT a.id,a.code,a.name,a.account_type,
      COALESCE(SUM(CASE WHEN j.id IS NOT NULL THEN l.debit ELSE 0 END),0)::numeric AS debit,COALESCE(SUM(CASE WHEN j.id IS NOT NULL THEN l.credit ELSE 0 END),0)::numeric AS credit,
      COALESCE(SUM(CASE WHEN j.id IS NOT NULL THEN l.debit-l.credit ELSE 0 END),0)::numeric AS net
      FROM chart_accounts a LEFT JOIN journal_lines l ON l.account_id=a.id
      LEFT JOIN journal_entries j ON j.id=l.entry_id AND j.status='posted' AND j.church_id=a.church_id
-     WHERE a.church_id=$1 AND a.is_active=true GROUP BY a.id ORDER BY a.code\`,[user.church_id]);
+     WHERE a.church_id=$1 AND a.is_active=true GROUP BY a.id ORDER BY a.code`,[user.church_id]);
    return json(res,200,{accounts:q.rows});
   }
   if(action==='giving-plans'&&method==='GET'){
@@ -392,12 +392,12 @@ module.exports=async(req,res)=>{
   if(action==='accounting-report'&&method==='GET'){
    if(!['owner','admin','accountant'].includes(user.role))return json(res,403,{error:'Finance permission is required.'});
    const url=new URL(req.url,'https://app.invalid'),from=url.searchParams.get('from')||'1900-01-01',to=url.searchParams.get('to')||'2999-12-31',type=url.searchParams.get('type')||'profit-loss';
-   const q=await pool.query(\`SELECT a.code,a.name,a.account_type,
+   const q=await pool.query(`SELECT a.code,a.name,a.account_type,
      COALESCE(SUM(CASE WHEN j.id IS NOT NULL THEN l.debit ELSE 0 END),0)::numeric AS debit,
      COALESCE(SUM(CASE WHEN j.id IS NOT NULL THEN l.credit ELSE 0 END),0)::numeric AS credit
      FROM chart_accounts a LEFT JOIN journal_lines l ON l.account_id=a.id
      LEFT JOIN journal_entries j ON j.id=l.entry_id AND j.church_id=a.church_id AND j.status='posted' AND j.entry_date BETWEEN $2 AND $3
-     WHERE a.church_id=$1 AND a.is_active=true GROUP BY a.id ORDER BY a.code\`,[user.church_id,from,to]);
+     WHERE a.church_id=$1 AND a.is_active=true GROUP BY a.id ORDER BY a.code`,[user.church_id,from,to]);
    const rows=q.rows.map(r=>({...r,net:Number(r.debit)-Number(r.credit)}));
    if(type==='balance-sheet')return json(res,200,{report:rows.filter(r=>['asset','liability','equity'].includes(r.account_type)),from,to});
    return json(res,200,{report:rows.filter(r=>['income','expense'].includes(r.account_type)),from,to});
@@ -431,7 +431,7 @@ module.exports=async(req,res)=>{
    const client=await pool.connect();
    try{
     await client.query('BEGIN');
-    const q=await client.query(\`INSERT INTO \${cfg.table}(\${cols.join(',')}) VALUES(\${marks.join(',')}) RETURNING *\`,vals);
+    const q=await client.query(`INSERT INTO \${cfg.table}(\${cols.join(',')}) VALUES(\${marks.join(',')}) RETURNING *`,vals);
     let ledger=null;
     if(action==='contributions'||action==='expenses'){
      const method=String(b.payment_method||'cash').toLowerCase();
