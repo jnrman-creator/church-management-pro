@@ -45,7 +45,7 @@ async function getSession(req) {
   const q=await pool.query(
     `SELECT s.id AS session_id,s.expires_at,u.id,u.email,u.full_name,u.is_platform_admin,
             c.id AS church_id,c.name AS church_name,cm.role,
-            (SELECT bm.branch_id FROM branch_memberships bm WHERE bm.user_id=u.id ORDER BY bm.created_at LIMIT 1) AS branch_id
+            (SELECT bm.branch_id FROM branch_memberships bm JOIN branches bb ON bb.id=bm.branch_id WHERE bm.user_id=u.id AND bb.church_id=c.id ORDER BY bm.created_at LIMIT 1) AS branch_id
      FROM user_sessions s JOIN app_users u ON u.id=s.user_id
      JOIN church_memberships cm ON cm.user_id=u.id AND cm.church_id=s.church_id AND cm.status='active'
      JOIN churches c ON c.id=cm.church_id
@@ -373,7 +373,7 @@ module.exports=async(req,res)=>{
   if(action==='pastoral-cases'&&method==='GET'){
    if(!['owner','admin','pastor'].includes(user.role))return json(res,403,{error:'Pastor permission is required.'});
    if(!process.env.PASTORAL_ENCRYPTION_KEY)return json(res,503,{error:'Encrypted pastoral notes are unavailable until the encryption key is configured.'});
-   const q=await pool.query('SELECT * FROM pastoral_secure_notes WHERE church_id=$1 ORDER BY created_at DESC LIMIT 300',[user.church_id]);
+   const q=await pool.query("SELECT * FROM pastoral_secure_notes WHERE church_id=$1 AND ($2 IN ('owner','admin') OR created_by=$3 OR assigned_to=$3) ORDER BY created_at DESC LIMIT 300",[user.church_id,user.role,user.id]);
    const cases=q.rows.map(row=>({id:row.id,member_id:row.member_id,case_title:row.case_title,case_status:row.case_status,sensitivity:row.sensitivity,assigned_to:row.assigned_to,created_at:row.created_at,note:decryptField(row)}));
    await audit(pool,user.church_id,user.id,'pastoral.secure_read','pastoral_secure_notes',null,{count:cases.length});
    return json(res,200,{cases});
@@ -385,7 +385,7 @@ module.exports=async(req,res)=>{
    if(!title||!note)return json(res,400,{error:'Case title and confidential note are required.'});
    if(b.member_id){const m=await pool.query('SELECT 1 FROM members WHERE id=$1 AND church_id=$2',[b.member_id,user.church_id]);if(!m.rowCount)return json(res,400,{error:'Invalid church member.'});}
    const enc=encryptField(note);
-   const q=await pool.query('INSERT INTO pastoral_secure_notes(church_id,member_id,case_title,case_status,sensitivity,ciphertext,nonce,auth_tag,created_by,assigned_to) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id,case_title,case_status,sensitivity,created_at',[user.church_id,b.member_id||null,title,b.case_status||'open',b.sensitivity||'high',enc.ciphertext,enc.nonce,enc.auth_tag,user.id,b.assigned_to||null]);
+   const q=await pool.query('INSERT INTO pastoral_secure_notes(church_id,member_id,case_title,case_status,sensitivity,ciphertext,nonce,auth_tag,created_by,assigned_to) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id,case_title,case_status,sensitivity,created_at',[user.church_id,b.member_id||null,title,b.case_status||'open',b.sensitivity||'high',enc.ciphertext,enc.nonce,enc.auth_tag,user.id,b.assigned_to||user.id]);
    await audit(pool,user.church_id,user.id,'pastoral.secure_created','pastoral_secure_note',q.rows[0].id);
    return json(res,201,{case:q.rows[0]});
   }
