@@ -70,3 +70,8 @@ test('online giving uses signed Paystack webhooks and idempotent payment status'
   assert.match(api, /action==='giving-checkout'/);
   assert.ok(app.includes("name:'Online Giving'"));
 });
+
+test('accounting includes balance sheet reporting', () => {
+  assert.match(api, /action==='accounting-balance-sheet'/);
+  assert.ok(app.includes('Balance sheet'));
+});
