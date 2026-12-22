@@ -25,8 +25,8 @@ test('cloud API keeps authentication and tenant-scoped queries', () => {
   assert.match(api, /Authentication required/);
 });
 test('sensitive finance and pastoral resources have role gates', () => {
-  assert.match(api, /cfg\.finance&&!\\['owner','admin','accountant'\\]/);
-  assert.match(api, /cfg\.care&&!\\['owner','admin','pastor'\\]/);
+  assert.match(api, /cfg\.finance&&!\['owner','admin','accountant'\]/);
+  assert.match(api, /cfg\.care&&!\['owner','admin','pastor'\]/);
 });
 test('core church modules are exposed in the application', () => {
   for (const moduleName of ['Members','Branches','Contributions','Expenses','Funds','Events','Attendance','Departments','Staff','Pastoral Care','Sermons','Assets','Pledges']) {
