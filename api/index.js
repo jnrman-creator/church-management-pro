@@ -89,6 +89,12 @@ module.exports=async(req,res)=>{
     const u=await client.query('INSERT INTO app_users(full_name,email,password_hash) VALUES($1,$2,$3) RETURNING id,email,full_name',[name,email,await bcrypt.hash(password,12)]);
     const base=slugify(church),slug=base+'-'+crypto.randomBytes(3).toString('hex');
     const c=await client.query('INSERT INTO churches(name,slug) VALUES($1,$2) RETURNING id,name',[church,slug]);
+    await client.query(\`INSERT INTO chart_accounts(church_id,code,name,account_type,is_system)
+      VALUES($1,'1000','Cash on Hand','asset',true),($1,'1010','Bank Account','asset',true),($1,'1020','Mobile Money','asset',true),
+      ($1,'1200','Accounts Receivable','asset',true),($1,'2000','Accounts Payable','liability',true),($1,'2100','Restricted Funds Held','liability',true),
+      ($1,'3000','Opening / Accumulated Funds','equity',true),($1,'4000','Tithes','income',true),($1,'4010','Offerings','income',true),
+      ($1,'4020','Donations','income',true),($1,'4030','Other Church Income','income',true),($1,'5000','Administration Expenses','expense',true),
+      ($1,'5010','Ministry Expenses','expense',true),($1,'5020','Welfare and Benevolence','expense',true),($1,'5030','Utilities and Maintenance','expense',true)\`,[c.rows[0].id]);
     await client.query("INSERT INTO church_memberships(church_id,user_id,role,status) VALUES($1,$2,'owner','active')",[c.rows[0].id,u.rows[0].id]);
     const branch=await client.query("INSERT INTO branches(church_id,name,code,is_headquarters) VALUES($1,'Headquarters','HQ',TRUE) RETURNING id",[c.rows[0].id]);
     await client.query("INSERT INTO branch_memberships(branch_id,user_id,role) VALUES($1,$2,'owner')",[branch.rows[0].id,u.rows[0].id]);
@@ -317,8 +323,8 @@ module.exports=async(req,res)=>{
   if(action==='accounting-trial-balance'&&method==='GET'){
    if(!['owner','admin','accountant'].includes(user.role))return json(res,403,{error:'Finance permission is required.'});
    const q=await pool.query(\`SELECT a.id,a.code,a.name,a.account_type,
-     COALESCE(SUM(l.debit),0)::numeric AS debit,COALESCE(SUM(l.credit),0)::numeric AS credit,
-     COALESCE(SUM(l.debit-l.credit),0)::numeric AS net
+     COALESCE(SUM(CASE WHEN j.id IS NOT NULL THEN l.debit ELSE 0 END),0)::numeric AS debit,COALESCE(SUM(CASE WHEN j.id IS NOT NULL THEN l.credit ELSE 0 END),0)::numeric AS credit,
+     COALESCE(SUM(CASE WHEN j.id IS NOT NULL THEN l.debit-l.credit ELSE 0 END),0)::numeric AS net
      FROM chart_accounts a LEFT JOIN journal_lines l ON l.account_id=a.id
      LEFT JOIN journal_entries j ON j.id=l.entry_id AND j.status='posted' AND j.church_id=a.church_id
      WHERE a.church_id=$1 AND a.is_active=true GROUP BY a.id ORDER BY a.code\`,[user.church_id]);
@@ -397,6 +403,7 @@ module.exports=async(req,res)=>{
    return json(res,200,{report:rows.filter(r=>['income','expense'].includes(r.account_type)),from,to});
   }
 
+  if(action==='pastoral')return json(res,410,{error:'The legacy unencrypted pastoral endpoint is disabled. Use the encrypted Pastoral Care module.'});
   const cfg=resourceConfig[action];
   if(cfg&&cfg.finance&&!['owner','admin','accountant'].includes(user.role))return json(res,403,{error:'You do not have permission to access finance records.'});
   if(cfg&&cfg.care&&!['owner','admin','pastor'].includes(user.role))return json(res,403,{error:'You do not have permission to access pastoral care records.'});
