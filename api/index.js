@@ -47,13 +47,13 @@ const resourceConfig = {
   contributions:{table:'contributions',select:'*',fields:['member_id','fund_id','amount','payment_method','reference','received_at','notes','branch_id'],required:['amount'],finance:true},
   expenses:{table:'expenses',select:'*',fields:['category','description','amount','expense_date','payment_method','branch_id','receipt_no'],required:['amount','category','description'],finance:true},
   events:{table:'events',select:'*',fields:['title','description','starts_at','ends_at','venue','branch_id'],required:['title','starts_at']},
-  funds:{table:'funds',select:'*',fields:['name','restricted','is_active'],required:['name'],finance:true},
-  departments:{table:'departments',select:'*',fields:['name','description'],required:['name']},
-  staff:{table:'cmp_staff',select:'*',fields:['full_name','role_title','phone','email','start_date','status','notes'],required:['full_name'],manager:true},
-  sermons:{table:'cmp_sermons',select:'*',fields:['sermon_date','reference','title','notes'],required:['reference']},
-  pastoral:{table:'cmp_pastoral_records',select:'*',fields:['person','record_date','record_type','assigned_to','summary','status'],required:['person','record_type'],care:true},
+  funds:{table:'funds',select:'*',fields:['name','restricted','is_active'],required:['name'],finance:true,noBranch:true},
+  departments:{table:'departments',select:'*',fields:['name','description'],required:['name'],noBranch:true},
+  staff:{table:'cmp_staff',select:'*',fields:['full_name','role_title','phone','email','start_date','status','notes'],required:['full_name'],manager:true,noBranch:true},
+  sermons:{table:'cmp_sermons',select:'*',fields:['sermon_date','reference','title','notes'],required:['reference'],noBranch:true},
+  pastoral:{table:'cmp_pastoral_records',select:'*',fields:['person','record_date','record_type','assigned_to','summary','status'],required:['person','record_type'],care:true,noBranch:true},
   assets:{table:'assets',select:'*',fields:['asset_name','purchase_date','purchase_cost','condition','serial_number','notes','branch_id'],required:['asset_name'],manager:true},
-  pledges:{table:'pledges',select:'*',fields:['member_id','fund_id','amount','due_date','status','notes'],required:['amount'],finance:true},
+  pledges:{table:'pledges',select:'*',fields:['member_id','fund_id','amount','due_date','status','notes'],required:['amount'],finance:true,noBranch:true},
   attendance:{table:'attendance_sessions',select:'*',fields:['service_name','service_date','notes','branch_id'],required:['service_name','service_date']}
 };
 module.exports=async(req,res)=>{
@@ -137,7 +137,7 @@ module.exports=async(req,res)=>{
   if(cfg&&cfg.care&&!['owner','admin','pastor'].includes(user.role))return json(res,403,{error:'You do not have permission to access pastoral care records.'});
   if(cfg&&cfg.manager&&!isManager(user))return json(res,403,{error:'Administrator permission is required.'});
   if(cfg&&method==='GET'){
-   const f=branchScope(user,'t');
+   const f=cfg.noBranch?{sql:'t.church_id=$1',values:[user.church_id]}:branchScope(user,'t');
    const q=await pool.query(`SELECT ${cfg.select} FROM ${cfg.table} t WHERE ${f.sql} ORDER BY t.created_at DESC LIMIT 500`,f.values);
    return json(res,200,{[action]:q.rows});
   }
