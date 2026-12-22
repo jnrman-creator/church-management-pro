@@ -26,7 +26,7 @@
 <script>
 const $=id=>document.getElementById(id);
 let currentUser=null, page='Dashboard';
-const api=async(action,method='GET',data)=>{const r=await fetch('/api?action='+encodeURIComponent(action),{method,headers:data?{'Content-Type':'application/json'}:{},body:data?JSON.stringify(data):undefined,credentials:'same-origin'});const d=await r.json();if(!r.ok)throw Error(d.error||'Request failed');return d};
+const api=async(action,method='GET',data)=>{const r=await fetch('/api?action='+encodeURIComponent(action),{method,headers:data?{'Content-Type':'application/json'}:{},body:data?JSON.stringify(data):undefined,credentials:'same-origin'});const raw=await r.text();let d;try{d=JSON.parse(raw)}catch{throw Error('Server returned a non-JSON response (HTTP '+r.status+'). Please retry shortly or contact support.')}if(!r.ok)throw Error(d.error||('Request failed (HTTP '+r.status+')'));return d};
 const notice=t=>{$('authNotice').textContent=t;$('authNotice').classList.remove('hidden')};
 const navItems=['Dashboard','Members','Branches','Contributions','Expenses','Events','Settings'];
 function renderNav(){$('nav').innerHTML=navItems.map(n=>'<button class="'+(n===page?'active':'')+'" data-page="'+n+'">'+n+'</button>').join('');$('nav').querySelectorAll('button').forEach(b=>b.onclick=()=>showPage(b.dataset.page))}
