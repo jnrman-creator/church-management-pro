@@ -20,10 +20,17 @@ const pages=[
  {name:'Attendance',icon:'✓',action:'attendance',fields:[['service_name','Service name','text',1],['service_date','Service date','date',1],['notes','Notes','text']]},
  {name:'Departments',icon:'♧',action:'departments',fields:[['name','Department name','text',1],['description','Description','text']]},
  {name:'Staff',icon:'♙',action:'staff',manager:1,fields:[['full_name','Full name','text',1],['role_title','Role / position','text'],['phone','Phone','tel'],['email','Email','email'],['start_date','Start date','date'],['status','Status','select',['Active','On leave','Inactive']],['notes','Notes','text']]},
- {name:'Pastoral Care',icon:'♡',action:'pastoral',care:1,fields:[['person','Person / member','text',1],['record_date','Date','date'],['record_type','Care type','select',['Hospital visit','Home visit','Counselling','Bereavement','Crisis','Follow-up']],['assigned_to','Assigned pastor','text'],['summary','Private summary','textarea'],['status','Status','select',['Pending','In progress','Completed']]]},
+ {name:'Pastoral Care',icon:'♡',action:'pastoral-cases',care:1,fields:[['case_title','Case title','text',1],['member_id','Member','members'],['note','Confidential case note','textarea',1],['case_status','Case status','select',['open','follow_up','closed']],['sensitivity','Sensitivity','select',['high','critical']]]},
  {name:'Sermons',icon:'✧',action:'sermons',fields:[['title','Sermon title','text'],['reference','Scripture reference','text',1],['sermon_date','Date preached','date'],['notes','Summary / notes','textarea']]},
  {name:'Assets',icon:'▤',action:'assets',manager:1,fields:[['asset_name','Asset name','text',1],['purchase_date','Purchase date','date'],['purchase_cost','Purchase cost (GHS)','number'],['condition','Condition','select',['Good','Fair','Needs repair','Retired']],['serial_number','Serial number','text'],['notes','Notes','text']]},
  {name:'Pledges',icon:'◈',action:'pledges',finance:1,fields:[['amount','Pledge amount (GHS)','number',1],['member_id','Member','members'],['fund_id','Fund','funds'],['due_date','Due date','date'],['status','Status','select',['active','completed','cancelled']],['notes','Notes','text']]},
+ {name:'Households',icon:'⌂',action:'households',fields:[['household_name','Household name','text',1],['address','Address','text']]},
+ {name:'Ministry Groups',icon:'♧',action:'groups',fields:[['name','Group name','text',1],['description','Description','text'],['group_type','Group type','select',['ministry','small group','choir','youth','children','outreach']]]},
+ {name:'Volunteers',icon:'✚',action:'volunteers',fields:[['member_id','Member','members',1],['role_name','Volunteer role','text',1],['starts_at','Starts at','datetime-local'],['ends_at','Ends at','datetime-local'],['status','Status','select',['assigned','confirmed','completed','cancelled']],['notes','Notes','text']]},
+ {name:'Child Check-in',icon:'♧',action:'child-checkins',fields:[['child_member_id','Child','members',1],['guardian_member_id','Authorised guardian','members',1],['service_name','Service','text',1],['pickup_name','Authorised pickup name','text',1]]},
+ {name:'Giving Plans',icon:'↻',action:'giving-plans',finance:1,fields:[['member_id','Member','members'],['amount','Amount (GHS)','number',1],['frequency','Frequency','select',['weekly','monthly','quarterly','annually']],['next_due_date','Next due date','date',1]]},
+ {name:'Communications',icon:'✉',action:'communications',manager:1,fields:[['channel','Channel','select',['email','sms']],['recipient','Recipient email / phone','text',1],['subject','Subject (email)','text'],['body','Message','textarea',1]]},
+ {name:'Accounting',icon:'▤',finance:1},
  {name:'Settings',icon:'⚙'}
 ];
 const columns={
@@ -39,7 +46,11 @@ const columns={
  pastoral:['record_date','person','record_type','assigned_to','status'],
  sermons:['sermon_date','title','reference'],
  assets:['asset_name','purchase_date','purchase_cost','condition','serial_number'],
- pledges:['amount','due_date','status','member_id','fund_id']
+ pledges:['amount','due_date','status','member_id','fund_id'],
+ households:['household_name','address','member_count'],groups:['name','group_type','member_count','is_active'],volunteers:['first_name','last_name','role_name','starts_at','status','group_name','event_title'],
+ 'child-checkins':['child_first_name','child_last_name','guardian_first_name','guardian_last_name','service_name','pickup_name','checked_in_at'],
+ 'giving-plans':['amount','frequency','next_due_date','status'],communications:['channel','recipient','subject','status','created_at'],
+ 'pastoral-cases':['case_title','case_status','sensitivity','created_at','note']
 };
 function allowed(p){return !(p.finance&&!['owner','admin','accountant'].includes(me.role))&&!(p.care&&!['owner','admin','pastor'].includes(me.role))&&!(p.manager&&!['owner','admin'].includes(me.role));}
 function showAuth(register){
@@ -81,10 +92,12 @@ async function openPage(name){
  const host=$('content');host.innerHTML='<div class="panel loading">Loading '+esc(name)+'…</div>';
  if(name==='Dashboard'){await dashboard(host);return;}
  if(name==='Settings'){await settings(host);return;}
+ if(name==='Accounting'){await accountingPage(host);return;}
+ if(name==='Child Check-in'){await childCheckinPage(host);return;}
  const p=pages.find(x=>x.name===name);if(!p||!p.action)return;
  if(!allowed(p)){host.innerHTML='<div class="panel error">You do not have permission to view this section.</div>';return;}
  try{
-  const d=await api(p.action);records=d[p.action]||[];
+  const d=await api(p.action);records=d[p.action]||d.cases||d.plans||d.messages||d.volunteers||d.groups||d.households||[];
   host.innerHTML='<div class="panel"><div class="panelhead"><div><h2>'+esc(name)+'</h2><p class="muted">'+records.length+' records shown · Cloud database</p></div><button class="btn" id="addRecord">＋ Add '+esc(name.replace(/s$/,''))+'</button></div><div id="formSlot"></div>'+tableHtml(p,records)+'</div>';
   $('addRecord').onclick=()=>renderForm(p);
  }catch(e){host.innerHTML='<div class="panel error">'+esc(e.message)+'</div>';}
@@ -96,10 +109,32 @@ async function renderForm(p){
  $('cancelForm').onclick=()=>{slot.innerHTML='';};
  form.onsubmit=async e=>{e.preventDefault();const data={};p.fields.forEach(f=>{let v=form.elements[f[0]].value;if(v!==''&&v!==null){if(f[2]==='number')v=Number(v);if(f[0]==='restricted')v=v==='true';data[f[0]]=v;}});
   const btn=form.querySelector('button[type=submit]');btn.disabled=true;btn.textContent='Saving…';
-  try{await api(p.action,'POST',data);await openPage(p.name);}
+  try{const result=await api(p.action,'POST',data);if(p.action==='pastoral-cases'){$('formError').textContent='Encrypted pastoral note saved.';$('formError').classList.remove('hidden');}await openPage(p.name);}
   catch(err){$('formError').textContent=err.message;$('formError').classList.remove('hidden');btn.disabled=false;btn.textContent='Save record';}
  };
 }
+
+async function accountingPage(host){
+ try{
+  const [a,j,t]=await Promise.all([api('accounting-accounts'),api('accounting-journals'),api('accounting-trial-balance')]);
+  const accounts=a.accounts||[],journals=j.journals||[],tb=t.accounts||[];
+  const accountOptions=accounts.map(x=>'<option value="'+esc(x.id)+'">'+esc(x.code+' · '+x.name)+'</option>').join('');
+  host.innerHTML='<div class="panel"><div class="panelhead"><div><h2>Double-entry journal</h2><p class="muted">Every journal must balance before posting. Posted entries are retained in the ledger.</p></div><span class="muted">'+accounts.length+' accounts</span></div><form id="journalForm" class="entryform"><div class="formgrid"><label class="field">Entry date<input name="entry_date" type="date" required value="'+new Date().toISOString().slice(0,10)+'"></label><label class="field">Reference<input name="reference"></label><label class="field">Description<input name="description" required></label></div><h3>Journal lines</h3><div class="tablewrap"><table><thead><tr><th>Account</th><th>Description</th><th>Debit (GHS)</th><th>Credit (GHS)</th></tr></thead><tbody>'+[0,1,2,3].map(i=>'<tr><td><select name="account_'+i+'" required><option value="">Select account</option>'+accountOptions+'</select></td><td><input name="line_desc_'+i+'"></td><td><input name="debit_'+i+'" type="number" min="0" step="0.01" value="0"></td><td><input name="credit_'+i+'" type="number" min="0" step="0.01" value="0"></td></tr>').join('')+'</tbody></table></div><div class="formactions"><button class="btn" type="submit">Save draft journal</button></div><div id="journalMsg" class="formerror hidden"></div></form></div><div class="panel"><h2>Journal register</h2><div class="tablewrap"><table><thead><tr><th>Date</th><th>Reference</th><th>Description</th><th>Debit</th><th>Credit</th><th>Status</th><th>Action</th></tr></thead><tbody>'+journals.map(x=>'<tr><td>'+esc(x.entry_date)+'</td><td>'+esc(x.reference||'—')+'</td><td>'+esc(x.description)+'</td><td>'+esc(money(x.debit_total))+'</td><td>'+esc(money(x.credit_total))+'</td><td>'+esc(x.status)+'</td><td>'+(x.status==='draft'?'<button class="btn" data-post="'+esc(x.id)+'">Post</button>':'—')+'</td></tr>').join('')+'</tbody></table></div></div><div class="panel"><h2>Trial balance</h2><div class="tablewrap"><table><thead><tr><th>Code</th><th>Account</th><th>Type</th><th>Debit</th><th>Credit</th></tr></thead><tbody>'+tb.map(x=>'<tr><td>'+esc(x.code)+'</td><td>'+esc(x.name)+'</td><td>'+esc(x.account_type)+'</td><td>'+esc(money(Math.max(Number(x.net),0)))+'</td><td>'+esc(money(Math.max(-Number(x.net),0)))+'</td></tr>').join('')+'</tbody></table></div></div>';
+  $('journalForm').onsubmit=async e=>{e.preventDefault();const f=e.target,lines=[];for(let i=0;i<4;i++){const account_id=f.elements['account_'+i].value,debit=Number(f.elements['debit_'+i].value||0),credit=Number(f.elements['credit_'+i].value||0);if(account_id&&(debit>0||credit>0))lines.push({account_id,debit,credit,description:f.elements['line_desc_'+i].value});}try{await api('accounting-journals','POST',{entry_date:f.elements.entry_date.value,reference:f.elements.reference.value,description:f.elements.description.value,lines});await accountingPage(host);}catch(err){$('journalMsg').textContent=err.message;$('journalMsg').classList.remove('hidden');}};
+  host.querySelectorAll('[data-post]').forEach(b=>b.onclick=async()=>{b.disabled=true;try{await api('accounting-post','POST',{journal_id:b.dataset.post});await accountingPage(host);}catch(e){alert(e.message);b.disabled=false;}});
+ }catch(e){host.innerHTML='<div class="panel error">'+esc(e.message)+'</div>';}
+}
+async function childCheckinPage(host){
+ try{
+  const d=await api('child-checkins'),rows=d.checkins||[];
+  const m=await api('members'),members=m.members||[];
+  const opts=members.map(x=>'<option value="'+esc(x.id)+'">'+esc(x.full_name||((x.first_name||'')+' '+(x.last_name||'')))+'</option>').join('');
+  host.innerHTML='<div class="panel"><h2>Secure child check-in</h2><p class="muted">A child must be linked to a household with an authorised guardian before check-in.</p><form id="childForm" class="entryform"><div class="formgrid"><label class="field">Child<select name="child_member_id" required><option value="">Select child</option>'+opts+'</select></label><label class="field">Authorised guardian<select name="guardian_member_id" required><option value="">Select guardian</option>'+opts+'</select></label><label class="field">Service<input name="service_name" required value="Sunday Service"></label><label class="field">Authorised pickup name<input name="pickup_name" required></label></div><button class="btn">Check in child</button><div id="childMsg" class="formerror hidden"></div></form></div><div class="panel"><h2>Children currently checked in</h2><div class="tablewrap"><table><thead><tr><th>Child</th><th>Guardian</th><th>Service</th><th>Pickup authorised</th><th>Checked in</th><th>Release</th></tr></thead><tbody>'+rows.map(x=>'<tr><td>'+esc(x.child_first_name+' '+x.child_last_name)+'</td><td>'+esc(x.guardian_first_name+' '+x.guardian_last_name)+'</td><td>'+esc(x.service_name)+'</td><td>'+esc(x.pickup_name)+'</td><td>'+esc(x.checked_in_at)+'</td><td><button class="btn" data-checkout="'+esc(x.id)+'">Release</button></td></tr>').join('')+'</tbody></table></div></div>';
+  $('childForm').onsubmit=async e=>{e.preventDefault();const f=e.target;try{const r=await api('child-checkins','POST',{child_member_id:f.elements.child_member_id.value,guardian_member_id:f.elements.guardian_member_id.value,service_name:f.elements.service_name.value,pickup_name:f.elements.pickup_name.value});alert('Pickup code: '+r.pickup_code+'\\nShare this code only with the authorised guardian.');await childCheckinPage(host);}catch(err){$('childMsg').textContent=err.message;$('childMsg').classList.remove('hidden');}};
+  host.querySelectorAll('[data-checkout]').forEach(b=>b.onclick=async()=>{const code=prompt('Enter the 6-digit pickup code:');if(!code)return;const name=prompt('Enter the name of the person receiving the child:');if(!name)return;try{await api('child-checkout','POST',{checkin_id:b.dataset.checkout,pickup_code:code,released_to:name});await childCheckinPage(host);}catch(e){alert(e.message);}});
+ }catch(e){host.innerHTML='<div class="panel error">'+esc(e.message)+'</div>';}
+}
+
 async function dashboard(host){
  try{const d=await api('summary');host.innerHTML='<div class="metricgrid"><div class="metriccard"><span>Church members</span><strong>'+Number(d.members||0).toLocaleString()+'</strong><small>Active church records</small></div><div class="metriccard"><span>Contributions</span><strong>'+(d.financeVisible?money(d.income):'Restricted')+'</strong><small>Total recorded giving</small></div><div class="metriccard"><span>Expenses</span><strong>'+(d.financeVisible?money(d.expenses):'Restricted')+'</strong><small>Recorded expenses</small></div><div class="metriccard"><span>Upcoming events</span><strong>'+Number(d.upcomingEvents||0).toLocaleString()+'</strong><small>Scheduled from today</small></div></div><div class="panel welcome"><div><span class="eyebrow">CHURCH WORKSPACE</span><h2>Welcome back, '+esc(me.full_name.split(' ')[0])+'</h2><p>Manage people, services, giving and ministry operations from one secure workspace.</p></div><div class="welcomeicon">✦</div></div><div class="quickgrid">'+pages.filter(p=>p.action&&allowed(p)).slice(0,8).map(p=>'<button class="quick" data-quick="'+esc(p.name)+'"><span>'+p.icon+'</span><b>'+esc(p.name)+'</b><small>Open module →</small></button>').join('')+'</div>';
  host.querySelectorAll('[data-quick]').forEach(b=>b.onclick=()=>openPage(b.dataset.quick));
