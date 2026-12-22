@@ -234,11 +234,11 @@ async function settings(host){
  try{
   const d=await api('profile'),canManage=['owner','admin'].includes(me.role),prefs=readUiPrefs();
   const currencies=['GHS','USD','GBP','EUR','NGN','AED'];
-  host.innerHTML=\`
+  host.innerHTML=`
    <div class="settings-intro"><div><span class="eyebrow">WORKSPACE CONTROL CENTRE</span><h2>Settings & preferences</h2><p>Manage your church profile and personalise how this workspace looks on this device.</p></div><span class="settings-shield">⚙</span></div>
    <div class="settings-layout">
     <section class="settings-card settings-wide"><div class="settings-cardhead"><span class="settings-icon">⌂</span><div><h3>Church profile</h3><p>Core details shared across your church workspace.</p></div></div>
-     <form id="profileForm"><div class="formgrid"><label class="field">Church name<input name="name" required maxlength="140" value="\${esc(d.church.name||'')}" \${canManage?'':'disabled'}></label><label class="field">Currency<select name="currency" \${canManage?'':'disabled'}>\${currencies.map(x=>'<option value="'+x+'" '+((d.church.currency||'GHS')===x?'selected':'')+'>'+x+'</option>').join('')}</select></label><label class="field">Timezone<input name="timezone" required value="\${esc(d.church.timezone||'Africa/Accra')}" placeholder="Africa/Accra" \${canManage?'':'disabled'}></label></div><div class="settings-formfoot"><small>Use an IANA timezone such as Africa/Accra or Europe/London.</small><button class="btn" type="submit" \${canManage?'':'disabled'}>Save church profile</button></div><div id="settingsMsg" class="settings-feedback" aria-live="polite"></div></form>
+     <form id="profileForm"><div class="formgrid"><label class="field">Church name<input name="name" required maxlength="140" value="${esc(d.church.name||'')}" ${canManage?'':'disabled'}></label><label class="field">Currency<select name="currency" ${canManage?'':'disabled'}>${currencies.map(x=>'<option value="'+x+'" '+((d.church.currency||'GHS')===x?'selected':'')+'>'+x+'</option>').join('')}</select></label><label class="field">Timezone<input name="timezone" required value="${esc(d.church.timezone||'Africa/Accra')}" placeholder="Africa/Accra" ${canManage?'':'disabled'}></label></div><div class="settings-formfoot"><small>Use an IANA timezone such as Africa/Accra or Europe/London.</small><button class="btn" type="submit" ${canManage?'':'disabled'}>Save church profile</button></div><div id="settingsMsg" class="settings-feedback" aria-live="polite"></div></form>
     </section>
     <section class="settings-card"><div class="settings-cardhead"><span class="settings-icon">◐</span><div><h3>Appearance</h3><p>Personalise this device's workspace.</p></div></div>
      <label class="field">Colour mode<select id="prefTheme"><option value="light">Light mode</option><option value="dark">Dark mode</option></select></label>
@@ -247,15 +247,15 @@ async function settings(host){
      <p class="settings-hint">Appearance choices are saved in this browser on this device.</p>
     </section>
     <section class="settings-card"><div class="settings-cardhead"><span class="settings-icon">◎</span><div><h3>Account information</h3><p>Your current signed-in identity.</p></div></div>
-     <div class="settings-detail"><small>FULL NAME</small><b>\${esc(d.user.full_name||'—')}</b></div>
-     <div class="settings-detail"><small>EMAIL ADDRESS</small><b>\${esc(d.user.email||'—')}</b></div>
-     <div class="settings-detail"><small>ACCESS ROLE</small><b class="role-pill">\${esc(d.user.role||'user')}</b></div>
-     <div class="settings-detail"><small>CHURCH ACCOUNT</small><b>\${esc(d.church.name||'Church workspace')}</b></div>
+     <div class="settings-detail"><small>FULL NAME</small><b>${esc(d.user.full_name||'—')}</b></div>
+     <div class="settings-detail"><small>EMAIL ADDRESS</small><b>${esc(d.user.email||'—')}</b></div>
+     <div class="settings-detail"><small>ACCESS ROLE</small><b class="role-pill">${esc(d.user.role||'user')}</b></div>
+     <div class="settings-detail"><small>CHURCH ACCOUNT</small><b>${esc(d.church.name||'Church workspace')}</b></div>
     </section>
     <section class="settings-card settings-wide"><div class="settings-cardhead"><span class="settings-icon">✓</span><div><h3>Workspace guidance</h3><p>Important notes about the current options.</p></div></div>
      <div class="settings-guidance"><div><b>Church-wide settings</b><p>Only owners and administrators can update the church name, currency and timezone.</p></div><div><b>Personal appearance</b><p>Theme, accent colour and compact layout affect this browser only; they do not change other users' screens.</p></div><div><b>Backups and security</b><p>Do not treat browser preferences as a database backup. Keep your database backup process separate and verify restores regularly.</p></div></div>
     </section>
-   </div>\`;
+   </div>`;
   $('prefTheme').value=prefs.theme;$('prefAccent').value=prefs.accent;$('prefCompact').checked=!!prefs.compact;
   const savePrefs=()=>{const next={theme:$('prefTheme').value,accent:$('prefAccent').value,compact:$('prefCompact').checked};writeUiPrefs(next);applyUiPrefs(next);};
   $('prefTheme').onchange=savePrefs;$('prefAccent').onchange=savePrefs;$('prefCompact').onchange=savePrefs;
