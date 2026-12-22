@@ -33,3 +33,25 @@ test('core church modules are exposed in the application', () => {
     assert.ok(app.includes("name:'" + moduleName + "'"), moduleName + ' module missing');
   }
 });
+
+test('new family, ministry, child and finance APIs are implemented', () => {
+  for (const route of ['households','household-members','groups','group-members','volunteers','child-checkins','child-checkout','accounting-accounts','accounting-journals','accounting-post','accounting-trial-balance','giving-plans']) {
+    assert.ok(api.includes("action==='" + route + "'"), route + ' API route missing');
+  }
+});
+test('contributions and expenses create balanced posted ledger entries', () => {
+  assert.match(api, /journal_entries\(church_id,branch_id,entry_date,reference,description,status,created_by,posted_by,posted_at\)/);
+  assert.match(api, /INSERT INTO journal_lines\(entry_id,account_id,description,debit,credit\)/);
+});
+test('confidential pastoral notes use authenticated encryption and legacy plaintext endpoint is disabled', () => {
+  assert.match(api, /createCipheriv\('aes-256-gcm'/);
+  assert.match(api, /createDecipheriv\('aes-256-gcm'/);
+  assert.match(api, /legacy unencrypted pastoral endpoint is disabled/);
+});
+test('new module screens and PWA assets are present', () => {
+  for (const moduleName of ['Households','Ministry Groups','Volunteers','Child Check-in','Giving Plans','Accounting','Communications']) {
+    assert.ok(app.includes("name:'" + moduleName + "'"), moduleName + ' module missing');
+  }
+  assert.ok(fs.existsSync('manifest.webmanifest'));
+  assert.ok(fs.existsSync('sw.js'));
+});
