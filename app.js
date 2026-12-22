@@ -100,6 +100,7 @@ async function openPage(name){
  if(name==='Settings'){await settings(host);return;}
  if(name==='Accounting'){await accountingPage(host);return;}
  if(name==='Online Giving'){await onlineGivingPage(host);return;}
+ if(name==='Communications'){await communicationsPage(host);return;}
  if(name==='Child Check-in'){await childCheckinPage(host);return;}
  if(name==='Households'){await householdsPage(host);return;}
  if(name==='Ministry Groups'){await groupsPage(host);return;}
@@ -228,6 +229,36 @@ async function dashboard(host){
    '<div class="dashboard-lower"><section class="dashboard-card"><h3>Suggested next actions</h3><p class="sub">Useful places to continue managing your church.</p><div class="action-list">'+actions.map(a=>'<button class="action-row" data-quick="'+esc(a.page)+'" style="width:100%;text-align:left;cursor:pointer"><span class="action-symbol">'+a.icon+'</span><span><b>'+esc(a.title)+'</b><small>'+esc(a.detail)+'</small></span><span class="action-arrow">→</span></button>').join('')+'</div></section>'+
    '<section class="dashboard-card"><h3>Workspace snapshot</h3><p class="sub">A quick view of the current setup.</p><div class="action-list"><div class="action-row"><span class="action-symbol">⌂</span><span><b>'+esc(me.church_name||'Church workspace')+'</b><small>Current church account</small></span></div><div class="action-row"><span class="action-symbol">♙</span><span><b>'+esc(me.full_name||'Signed-in user')+'</b><small>'+esc(me.role||'User')+' access</small></span></div><div class="action-row"><span class="action-symbol">◎</span><span><b>'+esc(me.currency||'GHS')+'</b><small>Workspace currency</small></span></div></div><div class="dashboard-note"><b>Keep your records current</b><p>Update attendance, member details and financial entries regularly so your reports reflect the latest information.</p></div></section></div>';
   host.querySelectorAll('[data-quick]').forEach(b=>b.onclick=()=>openPage(b.dataset.quick));
+ }catch(e){host.innerHTML='<div class="panel error">'+esc(e.message)+'</div>';}
+}
+async function communicationsPage(host){
+ try{
+  const d=await api('communications'),messages=d.messages||[];
+  host.innerHTML=`
+   <div class="settings-intro"><div><span class="eyebrow">CHURCH COMMUNICATIONS</span><h2>Message centre</h2><p>Send email and SMS messages and review provider delivery submissions.</p></div><span class="settings-shield">✉</span></div>
+   <div class="settings-layout">
+    <section class="settings-card"><div class="settings-cardhead"><span class="settings-icon">✉</span><div><h3>Email delivery</h3><p>Transactional email through Resend.</p></div></div><span class="role-pill">${d.email_configured?'Configured':'Credentials required'}</span><p class="settings-hint">Requires RESEND_API_KEY and RESEND_FROM_EMAIL in Vercel.</p></section>
+    <section class="settings-card"><div class="settings-cardhead"><span class="settings-icon">▣</span><div><h3>SMS delivery</h3><p>Ghana SMS delivery through Hubtel.</p></div></div><span class="role-pill">${d.sms_configured?'Configured':'Credentials required'}</span><p class="settings-hint">Requires HUBTEL_SMS_CLIENT_ID, HUBTEL_SMS_CLIENT_SECRET and HUBTEL_SMS_SENDER_ID in Vercel.</p></section>
+    <section class="settings-card settings-wide"><div class="settings-cardhead"><span class="settings-icon">＋</span><div><h3>Compose a message</h3><p>Messages are submitted immediately to the selected provider. Provider acceptance is not the same as confirmed delivery.</p></div></div>
+     <form id="communicationForm"><div class="formgrid">
+      <label class="field">Channel<select name="channel" id="commChannel"><option value="email">Email</option><option value="sms">SMS</option></select></label>
+      <label class="field">Recipient<input name="recipient" required placeholder="Email address or international phone number"></label>
+      <label class="field" id="commSubjectWrap">Subject<input name="subject" placeholder="Message subject"></label>
+     </div><label class="field">Message<textarea name="body" required rows="5" placeholder="Write your message here..."></textarea></label>
+     <button class="btn" type="submit">Send message</button><div id="commFeedback" class="settings-feedback" aria-live="polite"></div></form>
+    </section>
+    <section class="settings-card settings-wide"><div class="settings-cardhead"><span class="settings-icon">▤</span><div><h3>Message history</h3><p>Latest 200 message submissions for this church.</p></div></div>
+     <div class="tablewrap"><table><thead><tr><th>Date</th><th>Channel</th><th>Recipient</th><th>Subject</th><th>Status</th><th>Provider / error</th></tr></thead><tbody>${messages.map(x=>'<tr><td>'+esc(new Date(x.created_at).toLocaleString())+'</td><td>'+esc(x.channel)+'</td><td>'+esc(x.recipient)+'</td><td>'+esc(x.subject||'—')+'</td><td>'+esc(x.status)+'</td><td>'+esc(x.provider_message_id||x.error_message||'—')+'</td></tr>').join('')||'<tr><td colspan="6">No messages have been submitted.</td></tr>'}</tbody></table></div>
+    </section>
+   </div>`;
+  const channel=$('commChannel'),subjectWrap=$('commSubjectWrap');
+  const updateChannel=()=>{subjectWrap.style.display=channel.value==='email'?'':'none';};
+  channel.onchange=updateChannel;updateChannel();
+  $('communicationForm').onsubmit=async e=>{e.preventDefault();const f=e.target,btn=f.querySelector('button[type=submit]'),box=$('commFeedback');btn.disabled=true;box.textContent='Submitting message to provider…';box.className='settings-feedback';
+   try{const result=await api('communications','POST',{channel:f.elements.channel.value,recipient:f.elements.recipient.value,subject:f.elements.subject.value,body:f.elements.body.value});box.textContent=result.note||'Message submitted.';box.className='settings-feedback success';await communicationsPage(host);}
+   catch(err){box.textContent=err.message;box.className='settings-feedback error';}
+   finally{btn.disabled=false;}
+  };
  }catch(e){host.innerHTML='<div class="panel error">'+esc(e.message)+'</div>';}
 }
 async function settings(host){
