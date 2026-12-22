@@ -287,7 +287,7 @@ module.exports=async(req,res)=>{
    const relation=await pool.query(`SELECT 1 FROM household_members child
     JOIN household_members guardian ON guardian.household_id=child.household_id
     JOIN households h ON h.id=child.household_id
-    WHERE child.member_id=$1 AND guardian.member_id=$2 AND guardian.is_guardian=true AND h.church_id=$3 LIMIT 1`,[child,guardian,user.church_id]);
+    WHERE child.member_id=$1 AND guardian.member_id=$2 AND child.relationship IN ('child','son','daughter','ward') AND guardian.is_guardian=true AND h.church_id=$3 LIMIT 1`,[child,guardian,user.church_id]);
    if(!relation.rowCount)return json(res,403,{error:'The selected guardian is not authorised for this child in the same household.'});
    const code=String(crypto.randomInt(100000,1000000));
    const q=await pool.query('INSERT INTO child_checkins(church_id,branch_id,child_member_id,guardian_member_id,service_name,pickup_name,pickup_code_hash,checked_in_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id,service_name,checked_in_at,status',[user.church_id,user.branch_id||null,child,guardian,String(b.service_name).trim(),String(b.pickup_name).trim(),sha(code),user.id]);
