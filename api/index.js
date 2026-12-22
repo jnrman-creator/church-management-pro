@@ -170,8 +170,8 @@ module.exports=async(req,res)=>{
      }
      const branchId=r.branch_id||user.branch_id||null;
      if(branchId){const branch=await client.query('SELECT 1 FROM branches WHERE id=$1 AND church_id=$2',[branchId,user.church_id]);if(!branch.rowCount){invalid++;if(errors.length<30)errors.push({row:i+2,error:'Branch does not belong to this church.'});continue;}}
-     await client.query(\`INSERT INTO members(church_id,branch_id,member_no,first_name,last_name,phone,email,gender,date_of_birth,address,marital_status,member_status,joined_on,notes)
-       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)\`,
+     await client.query(`INSERT INTO members(church_id,branch_id,member_no,first_name,last_name,phone,email,gender,date_of_birth,address,marital_status,member_status,joined_on,notes)
+       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
        [user.church_id,branchId,r.member_no||null,first,last,phone||null,email||null,r.gender||null,r.date_of_birth||null,r.address||null,r.marital_status||null,r.member_status||'active',r.joined_on||null,r.notes||null]);
      inserted++;
     }
