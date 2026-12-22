@@ -27,6 +27,7 @@ Existing church and owner records are preserved. Schema changes in migrations 00
 - Trial balance and posted income/expense dashboard summaries.
 - Confidential pastoral case notes encrypted at rest with AES-256-GCM using a server-only Vercel environment secret. The old unencrypted pastoral API is disabled.
 - Giving-plan records, pending provider activation.
+- Paystack hosted checkout initialization, signed webhook verification, duplicate-webhook protection and automatic contribution/ledger posting. Live checkout still requires the church's Paystack secret key.
 - Email/SMS outbox interface with provider configuration checks.
 - Installable PWA manifest and offline shell cache. Authenticated API responses are never cached.
 
@@ -34,7 +35,7 @@ Existing church and owner records are preserved. Schema changes in migrations 00
 
 Live external services cannot be activated without the church's own provider credentials:
 
-- Paystack secret/public keys and webhook configuration for hosted giving and recurring payment collection.
+- Paystack secret key and webhook URL configuration for hosted giving; recurring billing subscription creation and webhook reconciliation still need finishing.
 - Resend API key and verified sender domain for email delivery.
 - Hubtel client credentials and sender ID for SMS delivery.
 
