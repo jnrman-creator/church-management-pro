@@ -154,6 +154,33 @@ module.exports=async(req,res)=>{
    return json(res,201,{branch:{...q.rows[0],is_active:true}});
   }
 
+
+  if(action==='members-import'&&method==='POST'){
+   if(!['owner','admin','pastor'].includes(user.role))return json(res,403,{error:'Pastor or administrator permission is required.'});
+   const b=await bodyOf(req),rows=Array.isArray(b.rows)?b.rows:[];
+   if(!rows.length||rows.length>1000)return json(res,400,{error:'Upload between 1 and 1,000 member rows per import.'});
+   const client=await pool.connect();let inserted=0,duplicates=0,invalid=0;const errors=[];
+   try{await client.query('BEGIN');
+    for(let i=0;i<rows.length;i++){
+     const r=rows[i]||{},first=String(r.first_name||'').trim(),last=String(r.last_name||'').trim(),email=String(r.email||'').trim().toLowerCase(),phone=String(r.phone||'').trim();
+     if(!first||!last){invalid++;if(errors.length<30)errors.push({row:i+2,error:'First name and last name are required.'});continue;}
+     if(email||phone){
+      const dupe=await client.query('SELECT id FROM members WHERE church_id=$1 AND (($2<>'' AND lower(email)=lower($2)) OR ($3<>'' AND phone=$3)) LIMIT 1',[user.church_id,email,phone]);
+      if(dupe.rowCount){duplicates++;continue;}
+     }
+     const branchId=r.branch_id||user.branch_id||null;
+     if(branchId){const branch=await client.query('SELECT 1 FROM branches WHERE id=$1 AND church_id=$2',[branchId,user.church_id]);if(!branch.rowCount){invalid++;if(errors.length<30)errors.push({row:i+2,error:'Branch does not belong to this church.'});continue;}}
+     await client.query(\`INSERT INTO members(church_id,branch_id,member_no,first_name,last_name,phone,email,gender,date_of_birth,address,marital_status,member_status,joined_on,notes)
+       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)\`,
+       [user.church_id,branchId,r.member_no||null,first,last,phone||null,email||null,r.gender||null,r.date_of_birth||null,r.address||null,r.marital_status||null,r.member_status||'active',r.joined_on||null,r.notes||null]);
+     inserted++;
+    }
+    await audit(client,user.church_id,user.id,'members.imported','members',null,{inserted,duplicates,invalid});
+    await client.query('COMMIT');
+    return json(res,200,{inserted,duplicates,invalid,errors});
+   }catch(e){await client.query('ROLLBACK');throw e;}finally{client.release();}
+  }
+
   if(action==='households'&&method==='GET'){
    const f=branchScope(user,'h');
    const q=await pool.query(`SELECT h.id,h.household_name,h.address,h.branch_id,h.primary_contact_member_id,h.created_at,
