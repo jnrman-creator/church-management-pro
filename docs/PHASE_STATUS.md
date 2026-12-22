@@ -24,7 +24,7 @@ Existing church and owner records are preserved. Schema changes in migrations 00
 - Double-entry journal creation, balanced-journal validation and posting.
 - Seeded chart of accounts for cash, bank, mobile money, funds, income and expenses.
 - Contributions and expenses automatically create balanced posted journal entries.
-- Trial balance and posted income/expense dashboard summaries.
+- Trial balance, posted income/expense summaries and balance-sheet reporting.
 - Confidential pastoral case notes encrypted at rest with AES-256-GCM using a server-only Vercel environment secret. The old unencrypted pastoral API is disabled.
 - Giving-plan records, pending provider activation.
 - Paystack hosted checkout initialization, signed webhook verification, duplicate-webhook protection and automatic contribution/ledger posting. Live checkout still requires the church's Paystack secret key.
@@ -35,7 +35,7 @@ Existing church and owner records are preserved. Schema changes in migrations 00
 
 Live external services cannot be activated without the church's own provider credentials:
 
-- Paystack secret key and webhook URL configuration for hosted giving; recurring billing subscription creation and webhook reconciliation still need finishing.
+- Paystack secret key and webhook URL configuration for hosted giving; recurring billing subscription creation and webhook reconciliation still need finishing. Configure webhook URL as https://church-management-pro.vercel.app/api?action=paystack-webhook.
 - Resend API key and verified sender domain for email delivery.
 - Hubtel client credentials and sender ID for SMS delivery.
 
