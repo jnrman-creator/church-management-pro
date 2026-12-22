@@ -35,7 +35,8 @@ const decryptField = row => {
 const cookies = req => Object.fromEntries((req.headers.cookie || '').split(';').map(v=>v.trim()).filter(Boolean).map(v=>{const i=v.indexOf('=');return [v.slice(0,i),decodeURIComponent(v.slice(i+1))];}));
 const cookieHeader = (value, maxAge) => `${COOKIE}=${value}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${maxAge}`;
 const sameOrigin = req => {const origin=req.headers.origin;if(!origin)return true;try{return new URL(origin).host===req.headers.host;}catch{return false;}};
-const bodyOf = req => new Promise((resolve,reject)=>{let raw='';req.on('data',chunk=>{raw+=chunk;if(raw.length>1000000)reject(new Error('Request too large'));});req.on('end',()=>{try{resolve(raw?JSON.parse(raw):{});}catch{reject(new Error('Invalid JSON'));}});req.on('error',reject);});
+const rawBodyOf = req => new Promise((resolve,reject)=>{const chunks=[];let size=0;req.on('data',chunk=>{size+=chunk.length;if(size>1000000){reject(new Error('Request too large'));return;}chunks.push(chunk);});req.on('end',()=>resolve(Buffer.concat(chunks)));req.on('error',reject);});
+const bodyOf = async req => {const raw=await rawBodyOf(req);try{return raw.length?JSON.parse(raw.toString('utf8')):{};}catch{throw new Error('Invalid JSON');}};
 const slugify = s => s.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,48) || 'church';
 async function audit(client, churchId, userId, action, entityType, entityId, metadata={}) {
   await client.query('INSERT INTO audit_log(church_id,user_id,action,entity_type,entity_id,metadata) VALUES($1,$2,$3,$4,$5,$6)',[churchId,userId,action,entityType,entityId,metadata]).catch(()=>{});
@@ -128,6 +129,36 @@ module.exports=async(req,res)=>{
    const raw=cookies(req)[COOKIE];if(raw)await pool.query('DELETE FROM user_sessions WHERE token_hash=$1',[sha(raw)]);
    return json(res,200,{ok:true},{'Set-Cookie':cookieHeader('',0)});
   }
+
+  if(action==='paystack-webhook'&&method==='POST'){
+   const secret=process.env.PAYSTACK_SECRET_KEY;
+   if(!secret)return json(res,503,{error:'Payment provider is not configured.'});
+   const raw=await rawBodyOf(req),signature=String(req.headers['x-paystack-signature']||'');
+   const expected=crypto.createHmac('sha512',secret).update(raw).digest('hex');
+   const a=Buffer.from(signature),b=Buffer.from(expected);
+   if(a.length!==b.length||!crypto.timingSafeEqual(a,b))return json(res,401,{error:'Invalid webhook signature.'});
+   let event;try{event=JSON.parse(raw.toString('utf8'));}catch{return json(res,400,{error:'Invalid webhook JSON.'});}
+   if(event.event!=='charge.success')return json(res,200,{received:true,ignored:true});
+   const reference=String(event.data?.reference||'');if(!reference)return json(res,400,{error:'Missing payment reference.'});
+   const client=await pool.connect();
+   try{await client.query('BEGIN');
+    const tx=await client.query('SELECT * FROM payment_transactions WHERE reference=$1 FOR UPDATE',[reference]);
+    if(!tx.rowCount){await client.query('ROLLBACK');return json(res,404,{error:'Payment reference not found.'});}
+    const payment=tx.rows[0];
+    if(payment.status==='success'){await client.query('COMMIT');return json(res,200,{received:true,duplicate:true});}
+    if(Number(event.data.amount)!==Math.round(Number(payment.amount)*100)||String(event.data.currency||'').toUpperCase()!==String(payment.currency).toUpperCase()){await client.query('ROLLBACK');return json(res,400,{error:'Payment amount or currency does not match.'});}
+    const c=await client.query("INSERT INTO contributions(church_id,member_id,fund_id,amount,currency,payment_method,reference,received_at) VALUES($1,$2,$3,$4,$5,'paystack',$6,NOW()) RETURNING id",[payment.church_id,payment.member_id,payment.fund_id,payment.amount,payment.currency,reference]);
+    const bank=await client.query('SELECT id FROM chart_accounts WHERE church_id=$1 AND code=$2',[payment.church_id,'1010']);
+    const income=await client.query('SELECT id FROM chart_accounts WHERE church_id=$1 AND code=$2',[payment.church_id,'4030']);
+    if(!bank.rowCount||!income.rowCount)throw new Error('Default ledger accounts are missing.');
+    const j=await client.query("INSERT INTO journal_entries(church_id,entry_date,reference,description,status,posted_at) VALUES($1,CURRENT_DATE,$2,'Online giving via Paystack','posted',NOW()) RETURNING id",[payment.church_id,reference]);
+    await client.query('INSERT INTO journal_lines(entry_id,account_id,description,debit,credit) VALUES($1,$2,$3,$4,0),($1,$5,$3,0,$4)',[j.rows[0].id,bank.rows[0].id,'Paystack contribution',payment.amount,income.rows[0].id]);
+    await client.query("UPDATE payment_transactions SET status='success',paid_at=NOW(),contribution_id=$1,provider_response=$2 WHERE id=$3",[c.rows[0].id,event.data,payment.id]);
+    await audit(client,payment.church_id,null,'payment.succeeded','payment_transaction',payment.id,{reference});
+    await client.query('COMMIT');return json(res,200,{received:true});
+   }catch(e){await client.query('ROLLBACK');throw e;}finally{client.release();}
+  }
+
   const user=await getSession(req);
   if(action==='me'&&method==='GET')return user?json(res,200,{user}):json(res,401,{error:'Not signed in'});
   if(!user)return json(res,401,{error:'Authentication required'});
@@ -357,6 +388,28 @@ module.exports=async(req,res)=>{
      WHERE a.church_id=$1 AND a.is_active=true GROUP BY a.id ORDER BY a.code`,[user.church_id]);
    return json(res,200,{accounts:q.rows});
   }
+
+  if(action==='giving-transactions'&&method==='GET'){
+   if(!['owner','admin','accountant'].includes(user.role))return json(res,403,{error:'Finance permission is required.'});
+   const q=await pool.query('SELECT id,member_id,fund_id,reference,amount,currency,donor_email,status,authorization_url,created_at,paid_at FROM payment_transactions WHERE church_id=$1 ORDER BY created_at DESC LIMIT 300',[user.church_id]);
+   return json(res,200,{transactions:q.rows,paystack_configured:!!process.env.PAYSTACK_SECRET_KEY});
+  }
+  if(action==='giving-checkout'&&method==='POST'){
+   if(!['owner','admin','accountant'].includes(user.role))return json(res,403,{error:'Finance permission is required.'});
+   if(!process.env.PAYSTACK_SECRET_KEY)return json(res,503,{error:'Paystack is not configured. Add PAYSTACK_SECRET_KEY in Vercel project settings.'});
+   const b=await bodyOf(req),amount=Number(b.amount),email=String(b.email||'').trim().toLowerCase();
+   if(!Number.isFinite(amount)||amount<=0||Math.round(amount*100)!==amount*100||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))return json(res,400,{error:'Enter a valid amount and donor email.'});
+   if(b.member_id){const m=await pool.query('SELECT 1 FROM members WHERE id=$1 AND church_id=$2',[b.member_id,user.church_id]);if(!m.rowCount)return json(res,400,{error:'Invalid member.'});}
+   if(b.fund_id){const f=await pool.query('SELECT 1 FROM funds WHERE id=$1 AND church_id=$2',[b.fund_id,user.church_id]);if(!f.rowCount)return json(res,400,{error:'Invalid fund.'});}
+   const reference='CMP-'+crypto.randomBytes(12).toString('hex').toUpperCase();
+   const origin='https://'+String(req.headers.host||'church-management-pro.vercel.app');
+   const response=await fetch('https://api.paystack.co/transaction/initialize',{method:'POST',headers:{Authorization:'Bearer '+process.env.PAYSTACK_SECRET_KEY,'Content-Type':'application/json'},body:JSON.stringify({email,amount:Math.round(amount*100),currency:'GHS',reference,callback_url:origin+'/?payment=return',metadata:{church_id:user.church_id,member_id:b.member_id||null,fund_id:b.fund_id||null}})});
+   const payload=await response.json();
+   if(!response.ok||!payload.status||!payload.data?.authorization_url)return json(res,502,{error:payload.message||'Paystack could not initialize checkout.'});
+   const q=await pool.query("INSERT INTO payment_transactions(church_id,member_id,fund_id,reference,amount,currency,donor_email,status,authorization_url,provider_response) VALUES($1,$2,$3,$4,$5,'GHS',$6,'pending',$7,$8) RETURNING id,reference,amount,currency,status,authorization_url,created_at",[user.church_id,b.member_id||null,b.fund_id||null,reference,amount,email,payload.data.authorization_url,payload.data]);
+   return json(res,201,{transaction:q.rows[0]});
+  }
+
   if(action==='giving-plans'&&method==='GET'){
    if(!['owner','admin','accountant'].includes(user.role))return json(res,403,{error:'Finance permission is required.'});
    const q=await pool.query('SELECT * FROM giving_plans WHERE church_id=$1 ORDER BY created_at DESC LIMIT 500',[user.church_id]);
