@@ -1,7 +1,11 @@
 (function(){
 'use strict';
-const $=id=>document.getElementById(id);
+const $=id=>document.getElementById(id);function readUiPrefs(){try{return Object.assign({theme:'light',accent:'violet',compact:false},JSON.parse(localStorage.getItem('cmp_ui_preferences')||'{}'));}catch(e){return {theme:'light',accent:'violet',compact:false};}}
+function writeUiPrefs(p){try{localStorage.setItem('cmp_ui_preferences',JSON.stringify(p));}catch(e){}}
+function applyUiPrefs(p){const b=document.body;b.classList.toggle('cmp-dark',p.theme==='dark');b.classList.toggle('cmp-compact',!!p.compact);b.dataset.accent=p.accent||'violet';}
+
 let me=null, active='Dashboard', records=[];
+applyUiPrefs(readUiPrefs());
 const money=n=>new Intl.NumberFormat('en-GH',{style:'currency',currency:(me&&me.currency)||'GHS',maximumFractionDigits:2}).format(Number(n||0));
 const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 async function api(action,method,data){
@@ -227,8 +231,35 @@ async function dashboard(host){
  }catch(e){host.innerHTML='<div class="panel error">'+esc(e.message)+'</div>';}
 }
 async function settings(host){
- try{const d=await api('profile');host.innerHTML='<div class="panel settings"><h2>Church profile</h2><p class="muted">Workspace information and signed-in account.</p><form id="profileForm"><label class="field">Church name<input name="name" required value="'+esc(d.church.name)+'" '+(['owner','admin'].includes(me.role)?'':'disabled')+'></label><label class="field">Timezone<input name="timezone" value="'+esc(d.church.timezone||'Africa/Accra')+'" '+(['owner','admin'].includes(me.role)?'':'disabled')+'></label><button class="btn" '+(['owner','admin'].includes(me.role)?'':'disabled')+'>Save profile</button></form><div class="settingsline"><b>Signed in as</b><span>'+esc(d.user.full_name)+' · '+esc(d.user.email)+'</span></div><div class="settingsline"><b>Role</b><span>'+esc(d.user.role)+'</span></div><div class="settingsline"><b>Currency</b><span>'+esc(d.church.currency||'GHS')+'</span></div><div id="settingsMsg"></div></div>';
- $('profileForm').onsubmit=async e=>{e.preventDefault();try{const f=e.target;await api('profile','POST',{name:f.elements.name.value,timezone:f.elements.timezone.value});$('settingsMsg').textContent='Profile saved successfully.';me.church_name=f.elements.name.value;$('churchLabel').textContent=me.church_name;}catch(err){$('settingsMsg').textContent=err.message;}};
+ try{
+  const d=await api('profile'),canManage=['owner','admin'].includes(me.role),prefs=readUiPrefs();
+  const currencies=['GHS','USD','GBP','EUR','NGN','AED'];
+  host.innerHTML=\`
+   <div class="settings-intro"><div><span class="eyebrow">WORKSPACE CONTROL CENTRE</span><h2>Settings & preferences</h2><p>Manage your church profile and personalise how this workspace looks on this device.</p></div><span class="settings-shield">⚙</span></div>
+   <div class="settings-layout">
+    <section class="settings-card settings-wide"><div class="settings-cardhead"><span class="settings-icon">⌂</span><div><h3>Church profile</h3><p>Core details shared across your church workspace.</p></div></div>
+     <form id="profileForm"><div class="formgrid"><label class="field">Church name<input name="name" required maxlength="140" value="\${esc(d.church.name||'')}" \${canManage?'':'disabled'}></label><label class="field">Currency<select name="currency" \${canManage?'':'disabled'}>\${currencies.map(x=>'<option value="'+x+'" '+((d.church.currency||'GHS')===x?'selected':'')+'>'+x+'</option>').join('')}</select></label><label class="field">Timezone<input name="timezone" required value="\${esc(d.church.timezone||'Africa/Accra')}" placeholder="Africa/Accra" \${canManage?'':'disabled'}></label></div><div class="settings-formfoot"><small>Use an IANA timezone such as Africa/Accra or Europe/London.</small><button class="btn" type="submit" \${canManage?'':'disabled'}>Save church profile</button></div><div id="settingsMsg" class="settings-feedback" aria-live="polite"></div></form>
+    </section>
+    <section class="settings-card"><div class="settings-cardhead"><span class="settings-icon">◐</span><div><h3>Appearance</h3><p>Personalise this device's workspace.</p></div></div>
+     <label class="field">Colour mode<select id="prefTheme"><option value="light">Light mode</option><option value="dark">Dark mode</option></select></label>
+     <label class="field">Accent colour<select id="prefAccent"><option value="violet">Royal violet</option><option value="blue">Ocean blue</option><option value="teal">Teal</option><option value="rose">Rose</option></select></label>
+     <label class="settings-toggle"><span><b>Compact layout</b><small>Reduce spacing to show more information.</small></span><input id="prefCompact" type="checkbox"></label>
+     <p class="settings-hint">Appearance choices are saved in this browser on this device.</p>
+    </section>
+    <section class="settings-card"><div class="settings-cardhead"><span class="settings-icon">◎</span><div><h3>Account information</h3><p>Your current signed-in identity.</p></div></div>
+     <div class="settings-detail"><small>FULL NAME</small><b>\${esc(d.user.full_name||'—')}</b></div>
+     <div class="settings-detail"><small>EMAIL ADDRESS</small><b>\${esc(d.user.email||'—')}</b></div>
+     <div class="settings-detail"><small>ACCESS ROLE</small><b class="role-pill">\${esc(d.user.role||'user')}</b></div>
+     <div class="settings-detail"><small>CHURCH ACCOUNT</small><b>\${esc(d.church.name||'Church workspace')}</b></div>
+    </section>
+    <section class="settings-card settings-wide"><div class="settings-cardhead"><span class="settings-icon">✓</span><div><h3>Workspace guidance</h3><p>Important notes about the current options.</p></div></div>
+     <div class="settings-guidance"><div><b>Church-wide settings</b><p>Only owners and administrators can update the church name, currency and timezone.</p></div><div><b>Personal appearance</b><p>Theme, accent colour and compact layout affect this browser only; they do not change other users' screens.</p></div><div><b>Backups and security</b><p>Do not treat browser preferences as a database backup. Keep your database backup process separate and verify restores regularly.</p></div></div>
+    </section>
+   </div>\`;
+  $('prefTheme').value=prefs.theme;$('prefAccent').value=prefs.accent;$('prefCompact').checked=!!prefs.compact;
+  const savePrefs=()=>{const next={theme:$('prefTheme').value,accent:$('prefAccent').value,compact:$('prefCompact').checked};writeUiPrefs(next);applyUiPrefs(next);};
+  $('prefTheme').onchange=savePrefs;$('prefAccent').onchange=savePrefs;$('prefCompact').onchange=savePrefs;
+  $('profileForm').onsubmit=async e=>{e.preventDefault();const f=e.target,btn=f.querySelector('button[type=submit]');btn.disabled=true;btn.textContent='Saving…';try{const result=await api('profile','POST',{name:f.elements.name.value.trim(),currency:f.elements.currency.value,timezone:f.elements.timezone.value.trim()});me.church_name=result.church.name;me.currency=result.church.currency||'GHS';$('churchLabel').textContent=me.church_name;$('settingsMsg').textContent='Church profile saved successfully.';$('settingsMsg').className='settings-feedback success';}catch(err){$('settingsMsg').textContent=err.message;$('settingsMsg').className='settings-feedback error';}finally{btn.disabled=false;btn.textContent='Save church profile';}};
  }catch(e){host.innerHTML='<div class="panel error">'+esc(e.message)+'</div>';}
 }
 $('showRegister').onclick=e=>{e.preventDefault();showAuth(true);};
