@@ -91,6 +91,7 @@ async function openPage(name){
  active=name;nav();$('pageTitle').textContent=name;
  const host=$('content');host.innerHTML='<div class="panel loading">Loading '+esc(name)+'…</div>';
  if(name==='Dashboard'){await dashboard(host);return;}
+ if(name==='Members'){await membersPage(host);return;}
  if(name==='Settings'){await settings(host);return;}
  if(name==='Accounting'){await accountingPage(host);return;}
  if(name==='Child Check-in'){await childCheckinPage(host);return;}
@@ -114,6 +115,32 @@ async function renderForm(p){
   try{const result=await api(p.action,'POST',data);if(p.action==='pastoral-cases'){$('formError').textContent='Encrypted pastoral note saved.';$('formError').classList.remove('hidden');}await openPage(p.name);}
   catch(err){$('formError').textContent=err.message;$('formError').classList.remove('hidden');btn.disabled=false;btn.textContent='Save record';}
  };
+}
+
+
+function parseCSV(text){
+ const rows=[];let row=[],field='',quoted=false;
+ for(let i=0;i<text.length;i++){const ch=text[i],next=text[i+1];
+  if(quoted){if(ch==='"'&&next==='"'){field+='"';i++;}else if(ch==='"')quoted=false;else field+=ch;}
+  else if(ch==='"')quoted=true;
+  else if(ch===','){row.push(field.trim());field='';}
+  else if(ch==='\n'){row.push(field.trim());field='';if(row.some(x=>x!==''))rows.push(row);row=[];}
+  else if(ch!=='\r')field+=ch;
+ }
+ if(field!==''||row.length){row.push(field.trim());if(row.some(x=>x!==''))rows.push(row);}
+ if(!rows.length)return [];
+ const headers=rows.shift().map(x=>x.toLowerCase().replace(/[\s-]+/g,'_'));
+ return rows.map(values=>Object.fromEntries(headers.map((h,i)=>[h,values[i]||''])));
+}
+async function membersPage(host){
+ const p=pages.find(x=>x.name==='Members');
+ try{
+  const d=await api('members'),rows=d.members||[];
+  host.innerHTML='<div class="panel"><div class="panelhead"><div><h2>Member register</h2><p class="muted">'+rows.length+' members · Import CSV or export your register</p></div><div class="formactions"><button class="btn secondary" id="exportMembers">Export CSV</button><label class="btn secondary" for="memberCsv" style="cursor:pointer">Import CSV</label><input id="memberCsv" type="file" accept=".csv,text/csv" hidden><button class="btn" id="addRecord">＋ Add member</button></div></div><div id="csvPreview"></div><div id="formSlot"></div>'+tableHtml(p,rows)+'</div>';
+  $('addRecord').onclick=()=>renderForm(p);
+  $('exportMembers').onclick=()=>{const keys=['member_no','first_name','last_name','phone','email','gender','date_of_birth','address','member_status','joined_on'];const q=v=>'"'+String(v??'').replace(/"/g,'""')+'"';const csv=[keys.join(','),...rows.map(r=>keys.map(k=>q(r[k])).join(','))].join('\r\n');const url=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));const a=document.createElement('a');a.href=url;a.download='church-members.csv';a.click();URL.revokeObjectURL(url);};
+  $('memberCsv').onchange=async e=>{const file=e.target.files&&e.target.files[0];if(!file)return;const raw=await file.text();const parsed=parseCSV(raw);if(!parsed.length){$('csvPreview').innerHTML='<p class="formerror">No member rows found in this CSV.</p>';return;}const normalized=parsed.map(r=>({member_no:r.member_no||r.member_number||'',first_name:r.first_name||r.firstname||'',last_name:r.last_name||r.lastname||'',phone:r.phone||r.mobile||'',email:r.email||'',gender:r.gender||'',date_of_birth:r.date_of_birth||r.dob||'',address:r.address||'',marital_status:r.marital_status||'',member_status:r.member_status||r.status||'active',joined_on:r.joined_on||r.date_joined||'',notes:r.notes||''}));window.__cmpImportRows=normalized;$('csvPreview').innerHTML='<div class="entryform"><b>Import preview</b><p class="muted">'+normalized.length+' rows found. Required columns: first_name and last_name. Existing email/phone duplicates will be skipped.</p><div class="tablewrap"><table><thead><tr><th>First name</th><th>Last name</th><th>Phone</th><th>Email</th></tr></thead><tbody>'+normalized.slice(0,8).map(r=>'<tr><td>'+esc(r.first_name)+'</td><td>'+esc(r.last_name)+'</td><td>'+esc(r.phone)+'</td><td>'+esc(r.email)+'</td></tr>').join('')+'</tbody></table></div><button class="btn" id="confirmMemberImport">Import '+normalized.length+' rows</button><button class="btn secondary" id="cancelMemberImport">Cancel</button><div id="importResult"></div></div>';$('confirmMemberImport').onclick=async()=>{const b=$('confirmMemberImport');b.disabled=true;b.textContent='Importing…';try{const result=await api('members-import','POST',{rows:normalized});$('importResult').textContent='Imported: '+result.inserted+' · Duplicates skipped: '+result.duplicates+' · Invalid: '+result.invalid;await membersPage(host);}catch(err){$('importResult').textContent=err.message;b.disabled=false;b.textContent='Try import again';}};$('cancelMemberImport').onclick=()=>{$('csvPreview').innerHTML='';window.__cmpImportRows=null;};};
+ }catch(e){host.innerHTML='<div class="panel error">'+esc(e.message)+'</div>';}
 }
 
 async function accountingPage(host){
