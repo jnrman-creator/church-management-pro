@@ -43,10 +43,18 @@ const branchScope = (u, alias='') => {
   return isManager(u)?{sql:`${p}church_id=$1`,values:[u.church_id]}:{sql:`${p}church_id=$1 AND ${p}branch_id=$2`,values:[u.church_id,u.branch_id]};
 };
 const resourceConfig = {
-  members:{table:'members',select:"id,church_id,branch_id,member_no,concat_ws(' ',first_name,last_name) AS full_name,first_name,last_name,phone,email,gender,date_of_birth,address,member_status AS status,joined_on,notes,created_at,updated_at",fields:['first_name','last_name','phone','email','gender','date_of_birth','address','branch_id','member_status','joined_on','notes'],required:['first_name','last_name']},
-  contributions:{table:'contributions',select:'*',fields:['member_id','fund_id','amount','payment_method','reference','received_at','notes','branch_id'],required:['amount']},
-  expenses:{table:'expenses',select:'*',fields:['category','description','amount','expense_date','payment_method','branch_id','receipt_no'],required:['amount','category','description']},
-  events:{table:'events',select:'*',fields:['title','description','starts_at','ends_at','venue','branch_id'],required:['title','starts_at']}
+  members:{table:'members',select:"id,church_id,branch_id,member_no,concat_ws(' ',first_name,last_name) AS full_name,first_name,last_name,phone,email,gender,date_of_birth,address,member_status AS status,joined_on,notes,created_at,updated_at",fields:['first_name','last_name','phone','email','gender','date_of_birth','address','branch_id','member_status','joined_on','notes','member_no'],required:['first_name','last_name']},
+  contributions:{table:'contributions',select:'*',fields:['member_id','fund_id','amount','payment_method','reference','received_at','notes','branch_id'],required:['amount'],finance:true},
+  expenses:{table:'expenses',select:'*',fields:['category','description','amount','expense_date','payment_method','branch_id','receipt_no'],required:['amount','category','description'],finance:true},
+  events:{table:'events',select:'*',fields:['title','description','starts_at','ends_at','venue','branch_id'],required:['title','starts_at']},
+  funds:{table:'funds',select:'*',fields:['name','restricted','is_active'],required:['name'],finance:true},
+  departments:{table:'departments',select:'*',fields:['name','description'],required:['name']},
+  staff:{table:'cmp_staff',select:'*',fields:['full_name','role_title','phone','email','start_date','status','notes'],required:['full_name'],manager:true},
+  sermons:{table:'cmp_sermons',select:'*',fields:['sermon_date','reference','title','notes'],required:['reference']},
+  pastoral:{table:'cmp_pastoral_records',select:'*',fields:['person','record_date','record_type','assigned_to','summary','status'],required:['person','record_type'],care:true},
+  assets:{table:'assets',select:'*',fields:['asset_name','purchase_date','purchase_cost','condition','serial_number','notes','branch_id'],required:['asset_name'],manager:true},
+  pledges:{table:'pledges',select:'*',fields:['member_id','fund_id','amount','due_date','status','notes'],required:['amount'],finance:true},
+  attendance:{table:'attendance_sessions',select:'*',fields:['service_name','service_date','notes','branch_id'],required:['service_name','service_date']}
 };
 module.exports=async(req,res)=>{
  try {
@@ -125,6 +133,9 @@ module.exports=async(req,res)=>{
    return json(res,201,{branch:{...q.rows[0],is_active:true}});
   }
   const cfg=resourceConfig[action];
+  if(cfg&&cfg.finance&&!['owner','admin','accountant'].includes(user.role))return json(res,403,{error:'You do not have permission to access finance records.'});
+  if(cfg&&cfg.care&&!['owner','admin','pastor'].includes(user.role))return json(res,403,{error:'You do not have permission to access pastoral care records.'});
+  if(cfg&&cfg.manager&&!isManager(user))return json(res,403,{error:'Administrator permission is required.'});
   if(cfg&&method==='GET'){
    const f=branchScope(user,'t');
    const q=await pool.query(`SELECT ${cfg.select} FROM ${cfg.table} t WHERE ${f.sql} ORDER BY t.created_at DESC LIMIT 500`,f.values);
