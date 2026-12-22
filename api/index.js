@@ -104,7 +104,7 @@ module.exports = async (req, res) => {
           [c.rows[0].id, name, email, pass]
         );
         const raw = token();
-        await client.query('INSERT INTO user_sessions(user_id,token_hash,expires_at) VALUES($1,$2,NOW()+($3||' days')::interval)', [u.rows[0].id, sha(raw), SESSION_DAYS]);
+        await client.query(`INSERT INTO user_sessions(user_id,token_hash,expires_at) VALUES($1,$2,NOW()+($3 || ' days')::interval)`, [u.rows[0].id, sha(raw), SESSION_DAYS]);
         await audit(client, c.rows[0].id, u.rows[0].id, 'church.registered', 'church', c.rows[0].id);
         await client.query('COMMIT');
         return json(res, 201, { user: u.rows[0], church: c.rows[0] }, { 'Set-Cookie': cookieHeader(raw, SESSION_DAYS*86400) });
@@ -129,7 +129,7 @@ module.exports = async (req, res) => {
       const ok = user && user.is_active && await require('bcryptjs').compare(password, user.password_hash);
       if (!ok) return json(res, 401, { error: 'Invalid email or password.' });
       const raw = token();
-      await pool.query('INSERT INTO user_sessions(user_id,token_hash,expires_at) VALUES($1,$2,NOW()+($3||' days')::interval)', [user.id, sha(raw), SESSION_DAYS]);
+      await pool.query(`INSERT INTO user_sessions(user_id,token_hash,expires_at) VALUES($1,$2,NOW()+($3 || ' days')::interval)`, [user.id, sha(raw), SESSION_DAYS]);
       await pool.query('DELETE FROM auth_rate_limits WHERE key_hash=$1', [key]);
       delete user.password_hash;
       return json(res, 200, { user }, { 'Set-Cookie': cookieHeader(raw, SESSION_DAYS*86400) });
