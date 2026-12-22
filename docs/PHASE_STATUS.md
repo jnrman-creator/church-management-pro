@@ -17,6 +17,7 @@ Existing church and owner records are preserved. Schema changes in migrations 00
 - Attendance service sessions and member attendance records.
 - Department and staff records, sermons, pledges and asset register.
 - Household records and household-member links, including guardian designation.
+- Member CSV import with preview, required-field validation, duplicate email/phone skipping, and CSV export.
 - Ministry groups and member assignments.
 - Volunteer assignments.
 - Child check-in with household guardian validation and one-time hashed pickup codes.
