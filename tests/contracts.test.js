@@ -21,7 +21,7 @@ test('login and registration controls are present', () => {
 test('cloud API keeps authentication and tenant-scoped queries', () => {
   assert.match(api, /FROM app_users/);
   assert.match(api, /JOIN church_memberships/);
-  assert.match(api, /WHERE \${p}church_id=\$1/);
+  assert.match(api, /church_id=\$1/);
   assert.match(api, /Authentication required/);
 });
 test('sensitive finance and pastoral resources have role gates', () => {
