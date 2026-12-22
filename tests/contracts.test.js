@@ -55,3 +55,10 @@ test('new module screens and PWA assets are present', () => {
   assert.ok(fs.existsSync('manifest.webmanifest'));
   assert.ok(fs.existsSync('sw.js'));
 });
+
+test('member import validates rows and skips duplicates', () => {
+  assert.match(api, /action==='members-import'/);
+  assert.match(api, /duplicates\+\+/);
+  assert.match(app, /function parseCSV/);
+  assert.match(app, /Import CSV/);
+});
