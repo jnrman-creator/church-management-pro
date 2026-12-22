@@ -522,7 +522,8 @@ module.exports=async(req,res)=>{
    if(!name)return json(res,400,{error:'Church name is required.'});
    if(!['GHS','USD','GBP','EUR','NGN','AED'].includes(currency))return json(res,400,{error:'Choose a supported currency.'});
    try{new Intl.DateTimeFormat('en',{timeZone:timezone});}catch{return json(res,400,{error:'Enter a valid timezone, for example Africa/Accra.'});}
-   if(logo&&!/^https:\\/\\//i.test(logo))return json(res,400,{error:'Logo must use a secure https URL.'});\n   const q=await pool.query('UPDATE churches SET name=$1,currency=$2,timezone=$3,legal_name=$4,email=$5,phone=$6,address=$7,website=$8,logo_url=$9,updated_at=NOW() WHERE id=$10 RETURNING id,name,currency,timezone,legal_name,email,phone,address,website,logo_url,country',[name,currency,timezone,legal,email,phone,address,website,logo||null,user.church_id]);
+   if(logo&&!/^https:\/\//i.test(logo))return json(res,400,{error:'Logo must use a secure https URL.'});
+   const q=await pool.query('UPDATE churches SET name=$1,currency=$2,timezone=$3,legal_name=$4,email=$5,phone=$6,address=$7,website=$8,logo_url=$9,updated_at=NOW() WHERE id=$10 RETURNING id,name,currency,timezone,legal_name,email,phone,address,website,logo_url,country',[name,currency,timezone,legal,email,phone,address,website,logo||null,user.church_id]);
    await audit(pool,user.church_id,user.id,'church.profile_updated','church',user.church_id,{currency,timezone});
    return json(res,200,{church:q.rows[0]});
   }
