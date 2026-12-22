@@ -95,6 +95,96 @@ body.cmp-dark .field input,body.cmp-dark .field select,body.cmp-dark .field text
 @media(max-width:520px){.settings-intro{padding:20px}.settings-intro h2{font-size:21px}.settings-shield{width:48px;height:48px}.settings-card{padding:17px}.settings-formfoot{align-items:flex-start;flex-direction:column}.settings-formfoot .btn{width:100%}}
 
 .cmp-bible-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:18px}.cmp-bible-version{border:1px solid #ece9f3;border-radius:14px;padding:15px;background:#fdfcff}.cmp-bible-version b{display:block;color:#493477;font-size:13px}.cmp-bible-version small{display:block;color:#898398;margin:5px 0 10px}.cmp-bible-version p{font-size:14px;line-height:1.7;white-space:normal}.cmp-pres-stage{position:fixed;inset:0;z-index:9999;background:radial-gradient(circle at 80% 10%,#44306e,#100d1b 65%);color:#fff;padding:28px 5vw 35px;display:flex;flex-direction:column}.cmp-pres-stage[hidden]{display:none}.cmp-pres-stage>.btn{align-self:flex-end}.cmp-pres-content{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;max-width:1200px;width:100%;margin:auto}.cmp-pres-type{font-size:clamp(13px,1.4vw,20px);letter-spacing:.18em;text-transform:uppercase;color:#c6b5ff}.cmp-pres-content h1{font-size:clamp(32px,5vw,68px);margin:15px 0 25px}.cmp-pres-text{font-size:clamp(23px,3.1vw,46px);line-height:1.55;white-space:pre-wrap;max-width:1100px}.cmp-pres-controls{display:flex;align-items:center;justify-content:center;gap:20px}.cmp-pres-controls span{color:#d4c9ee;font-size:13px}@media(max-width:700px){.cmp-bible-grid{grid-template-columns:1fr}.cmp-pres-stage{padding:16px}.cmp-pres-text{font-size:23px}.cmp-pres-controls{gap:8px}.cmp-pres-controls .btn{padding:10px 12px}}body.cmp-dark .cmp-bible-version{background:#292538;border-color:#3b354c}body.cmp-dark .cmp-bible-version b{color:#d9caff}body.cmp-pres-active{overflow:hidden}
+
+/* Presentation Studio refresh */
+.cmp-pres-home{display:grid;gap:18px}
+.cmp-pres-hero{display:flex;justify-content:space-between;align-items:center;gap:20px;padding:28px 30px;border-radius:20px;color:#fff;background:linear-gradient(118deg,#17112c 0%,#39245f 58%,#6747a0 100%);box-shadow:0 14px 35px #26164420}
+.cmp-pres-kicker,.cmp-pres-step{font-size:10px;font-weight:800;letter-spacing:.15em;color:#9d86e7}
+.cmp-pres-hero h2{font-size:29px;letter-spacing:-.04em;margin:9px 0 7px;color:#fff}
+.cmp-pres-hero p{margin:0;color:#d9d1e8;font-size:13px}
+.cmp-pres-hero-actions{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.cmp-pres-live{font-size:10px;letter-spacing:.1em;font-weight:800;color:#d8f5e4;display:flex;align-items:center;gap:7px}
+.cmp-pres-live i{width:7px;height:7px;border-radius:50%;background:#5bd48d;box-shadow:0 0 0 4px #5bd48d25}
+.cmp-pres-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.cmp-pres-stats>div{padding:16px 18px;background:var(--panel,#fff);border:1px solid var(--line,#ece9f3);border-radius:15px;display:grid;gap:5px}
+.cmp-pres-stats span{font-size:9px;font-weight:800;letter-spacing:.12em;color:#938ba2}
+.cmp-pres-stats b{font-size:24px;color:var(--ink,#302744)}
+.cmp-pres-stats small{font-size:11px;color:#9992a5}
+.cmp-pres-workspace{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(290px,.85fr);gap:17px;align-items:start}
+.cmp-pres-main,.cmp-pres-side{background:var(--panel,#fff);border:1px solid var(--line,#ece9f3);border-radius:18px;padding:22px;min-width:0;box-shadow:0 5px 22px #2a1b5708}
+.cmp-pres-sectionhead{display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:16px}
+.cmp-pres-sectionhead h3,.cmp-pres-sidehead h3{font-size:18px;letter-spacing:-.025em;color:var(--ink,#302744);margin:6px 0}
+.cmp-pres-sectionhead p{font-size:12px;color:#8e879b;margin:0;line-height:1.55}
+.cmp-pres-sectionicon{width:38px;height:38px;display:grid;place-items:center;border-radius:12px;background:#f1edfb;color:#6747c2;font-size:20px}
+.cmp-pres-searchrow{display:grid;grid-template-columns:minmax(150px,1fr) auto auto;gap:9px;align-items:end}
+.cmp-pres-searchrow .field{margin:0}
+.cmp-pres-searchrow .btn{height:44px;white-space:nowrap}
+.cmp-pres-transcript{margin-top:12px}
+.cmp-pres-feedback{font-size:11px;color:#8c849a;line-height:1.5;margin:8px 0 0}
+.cmp-pres-rule{height:1px;background:var(--line,#ece9f3);margin:23px 0}
+.cmp-pres-editor{padding:16px;background:#faf9fd;border:1px solid #efecf5;border-radius:14px}
+.cmp-pres-editorgrid{display:grid;grid-template-columns:.8fr 1.2fr;gap:12px}
+.cmp-pres-editor .field{margin:5px 0 12px}
+.cmp-pres-editor textarea{min-height:130px;resize:vertical}
+.cmp-pres-editorfoot{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.cmp-pres-editorfoot small{font-size:10px;color:#918a9d}
+.cmp-pres-side{position:sticky;top:16px}
+.cmp-pres-sidehead{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:15px}
+.cmp-pres-sidehead h3{margin-bottom:0}
+.cmp-pres-count{font-size:10px;font-weight:700;color:#7963b2;background:#f1edfb;border-radius:20px;padding:6px 9px;white-space:nowrap}
+.cmp-pres-playlist{display:grid;gap:8px;max-height:540px;overflow:auto}
+.cmp-pres-slideitem{display:flex;align-items:center;gap:9px;padding:11px 9px;border:1px solid #eeeaf4;border-radius:12px;background:#fdfcff;min-width:0}
+.cmp-pres-slideindex{font-size:11px;font-weight:800;color:#a49aaf;min-width:20px}
+.cmp-pres-slidedetail{display:grid;gap:4px;min-width:0;flex:1}
+.cmp-pres-slidedetail b{font-size:12px;color:#39304c;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cmp-pres-slidedetail small{font-size:10px;color:#958da0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cmp-pres-slideactions{display:flex;gap:2px}
+.cmp-pres-slideactions button{border:0;background:transparent;color:#756a89;border-radius:6px;width:25px;height:27px;cursor:pointer;font-size:13px}
+.cmp-pres-slideactions button:hover{background:#eee9f8;color:#543c91}
+.cmp-pres-slideactions button:disabled{opacity:.25;cursor:not-allowed}
+.cmp-pres-empty{padding:30px 15px;text-align:center;border:1px dashed #ddd6e9;border-radius:12px;color:#938ba1}
+.cmp-pres-empty span{font-size:25px;display:block;margin-bottom:9px}
+.cmp-pres-empty b{font-size:12px;color:#5c536d}
+.cmp-pres-empty p{font-size:10px;line-height:1.5}
+.cmp-pres-sidefoot{border-top:1px solid #eeeaf4;margin-top:15px;padding-top:15px}
+.cmp-pres-sidefoot .btn{width:100%;height:45px}
+.cmp-pres-sidefoot p{font-size:10px;color:#91899d;line-height:1.5;text-align:center;margin:9px 0 0}
+.cmp-pres-bottomnote{display:flex;align-items:center;gap:13px;padding:16px 18px;border-radius:14px;background:#f2eff9;border:1px solid #e9e3f4}
+.cmp-pres-bottomnote>span{font-size:23px;color:#6848a9}
+.cmp-pres-bottomnote b{font-size:12px;color:#45365f}
+.cmp-pres-bottomnote p{font-size:11px;color:#837991;margin:4px 0 0}
+.cmp-pres-biblehead{display:flex;justify-content:space-between;align-items:center;margin:18px 0 0;font-size:12px;color:#514468}
+.cmp-pres-biblehead span{font-size:10px;color:#8f849f}
+.cmp-pres-versiontop{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.cmp-pres-versiontop span{font-size:8px;font-weight:800;letter-spacing:.1em;color:#9b91ad}
+.cmp-bible-version{display:flex;flex-direction:column;gap:7px}
+.cmp-bible-version p{flex:1;max-height:180px;overflow:auto}
+.cmp-bible-version .btn{align-self:flex-start}
+.cmp-pres-loading{padding:14px;margin-top:15px;border-radius:10px;background:#f7f4fc;color:#74668b;font-size:11px}
+.cmp-pres-stage{background:radial-gradient(ellipse at 50% 0%,#382657 0%,#171225 55%,#0c0a12 100%);padding:22px 5vw 28px}
+.cmp-pres-stagebar{display:flex;align-items:center;justify-content:space-between;gap:15px}
+.cmp-pres-brand{font-size:10px;letter-spacing:.16em;font-weight:800;color:#b6a3d8}
+.cmp-pres-stagebar>div{display:flex;gap:8px}
+.cmp-pres-stagebtn{border:1px solid #ffffff30;background:#ffffff12;color:#fff;border-radius:9px;padding:10px 14px;font-size:12px;cursor:pointer}
+.cmp-pres-stagebtn:hover{background:#ffffff25}
+.cmp-pres-content{max-width:1300px}
+.cmp-pres-content h1{font-size:clamp(34px,5.2vw,76px);font-weight:750;letter-spacing:-.04em}
+.cmp-pres-text{font-size:clamp(24px,3.2vw,48px);line-height:1.5;white-space:pre-wrap;max-width:1150px;text-wrap:pretty}
+.cmp-pres-help{position:fixed;inset:0;z-index:10001;background:#100b1dcc;display:grid;place-items:center;padding:20px}
+.cmp-pres-help[hidden]{display:none}
+.cmp-pres-help>div{position:relative;background:#fff;color:#342b45;border-radius:18px;padding:28px;max-width:460px;width:100%;box-shadow:0 25px 80px #0005}
+.cmp-pres-help h3{font-size:22px;margin:9px 0 15px}
+.cmp-pres-help li,.cmp-pres-help p{font-size:12px;line-height:1.7;color:#746c80}
+.cmp-pres-helpclose{position:absolute;right:15px;top:13px;border:0;background:#f1eef6;border-radius:8px;padding:7px 10px;cursor:pointer}
+body.cmp-dark .cmp-pres-main,body.cmp-dark .cmp-pres-side,body.cmp-dark .cmp-pres-stats>div{background:#252131;border-color:#393348}
+body.cmp-dark .cmp-pres-stats b,body.cmp-dark .cmp-pres-sectionhead h3,body.cmp-dark .cmp-pres-sidehead h3{color:#f0edf8}
+body.cmp-dark .cmp-pres-editor,body.cmp-dark .cmp-pres-slideitem{background:#2d283a;border-color:#423b51}
+body.cmp-dark .cmp-pres-slidedetail b{color:#eee9f8}
+body.cmp-dark .cmp-pres-bottomnote{background:#2d283a;border-color:#40394f}
+body.cmp-dark .cmp-pres-bottomnote b{color:#eee9f8}
+@media(max-width:1000px){.cmp-pres-workspace{grid-template-columns:1fr}.cmp-pres-side{position:static}.cmp-pres-playlist{max-height:350px}}
+@media(max-width:680px){.cmp-pres-hero{align-items:flex-start;flex-direction:column;padding:22px}.cmp-pres-hero h2{font-size:24px}.cmp-pres-stats{grid-template-columns:1fr}.cmp-pres-main,.cmp-pres-side{padding:16px}.cmp-pres-searchrow{grid-template-columns:1fr 1fr}.cmp-pres-searchrow .field{grid-column:1/-1}.cmp-pres-editorgrid{grid-template-columns:1fr;gap:0}.cmp-pres-editorfoot{align-items:flex-start;flex-direction:column}.cmp-pres-editorfoot .btn{width:100%}.cmp-pres-stage{padding:14px}.cmp-pres-stagebtn{padding:8px 10px}.cmp-pres-brand{font-size:8px}.cmp-pres-text{font-size:23px}}
+
 </style></head><body>
 <div id="auth" class="auth">
 <section class="auth-visual" aria-label="Church Management Pro">
