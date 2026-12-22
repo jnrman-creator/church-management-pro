@@ -132,6 +132,7 @@ module.exports=async(req,res)=>{
   }
   if(cfg&&method==='POST'){
    const b=await bodyOf(req);
+   if(action==='members'&&b.full_name&&!b.first_name){const parts=String(b.full_name).trim().split(/\\s+/);b.first_name=parts.shift();b.last_name=parts.join(' ')||'-';}
    if(action==='members'&&!b.first_name)return json(res,400,{error:'Member name is required'});
    for(const f of cfg.required)if(b[f]===undefined||b[f]===null||b[f]==='')return json(res,400,{error:f+' is required'});
    let branchId=b.branch_id||user.branch_id||null;
