@@ -162,6 +162,20 @@ module.exports=async(req,res)=>{
   const user=await getSession(req);
   if(action==='me'&&method==='GET')return user?json(res,200,{user}):json(res,401,{error:'Not signed in'});
   if(!user)return json(res,401,{error:'Authentication required'});
+  if(action==='bible-passages'&&method==='GET'){
+   const reference=String(new URL(req.url,'https://app.invalid').searchParams.get('reference')||'').trim();
+   if(!reference||reference.length>100)return json(res,400,{error:'Enter a valid Bible reference.'});
+   const q=await pool.query('SELECT reference,versions,updated_at FROM church_bible_passage_cache WHERE church_id=$1 AND lower(reference)=lower($2)',[user.church_id,reference]);
+   return json(res,200,{cached:!!q.rowCount,reference:q.rows[0]?.reference||reference,versions:q.rows[0]?.versions||[]});
+  }
+  if(action==='bible-passages'&&method==='POST'){
+   const b=await bodyOf(req),reference=String(b.reference||'').trim(),versions=Array.isArray(b.versions)?b.versions:[];
+   const allowed=['KJV','World English Bible','American Standard Version','Darby','Young’s Literal Translation'];
+   if(!reference||reference.length>100||versions.length!==5||versions.some(v=>!v||!allowed.includes(String(v.name))||typeof v.text!=='string'||v.text.length>50000))return json(res,400,{error:'A reference and all five Bible versions are required.'});
+   const q=await pool.query('INSERT INTO church_bible_passage_cache(church_id,reference,versions,updated_at) VALUES($1,$2,$3::jsonb,NOW()) ON CONFLICT(church_id,reference) DO UPDATE SET versions=EXCLUDED.versions,updated_at=NOW() RETURNING reference,updated_at',[user.church_id,reference,JSON.stringify(versions)]);
+   await audit(pool,user.church_id,user.id,'bible.passages_cached','bible_passage',null,{reference,versions:5});
+   return json(res,200,{saved:true,reference:q.rows[0].reference,updated_at:q.rows[0].updated_at});
+  }
   if(action==='summary'&&method==='GET'){
    const f=branchScope(user,'m'),inc=branchScope(user,'co'),exp=branchScope(user,'ex'),ev=branchScope(user,'e');
    const [m,i,x,e]=await Promise.all([
