@@ -94,6 +94,8 @@ async function openPage(name){
  if(name==='Settings'){await settings(host);return;}
  if(name==='Accounting'){await accountingPage(host);return;}
  if(name==='Child Check-in'){await childCheckinPage(host);return;}
+ if(name==='Households'){await householdsPage(host);return;}
+ if(name==='Ministry Groups'){await groupsPage(host);return;}
  const p=pages.find(x=>x.name===name);if(!p||!p.action)return;
  if(!allowed(p)){host.innerHTML='<div class="panel error">You do not have permission to view this section.</div>';return;}
  try{
@@ -124,6 +126,28 @@ async function accountingPage(host){
   host.querySelectorAll('[data-post]').forEach(b=>b.onclick=async()=>{b.disabled=true;try{await api('accounting-post','POST',{journal_id:b.dataset.post});await accountingPage(host);}catch(e){alert(e.message);b.disabled=false;}});
  }catch(e){host.innerHTML='<div class="panel error">'+esc(e.message)+'</div>';}
 }
+
+async function householdsPage(host){
+ try{
+  const [h,m,links]=await Promise.all([api('households'),api('members'),api('household-members?household_id=')]);
+  const households=h.households||[],members=m.members||[];
+  const memberOpts=members.map(x=>'<option value="'+esc(x.id)+'">'+esc(x.full_name||((x.first_name||'')+' '+(x.last_name||'')))+'</option>').join('');
+  host.innerHTML='<div class="panel"><h2>Household register</h2><form id="householdForm" class="entryform"><div class="formgrid"><label class="field">Household name<input name="household_name" required></label><label class="field">Address<input name="address"></label></div><button class="btn">Create household</button></form><div class="tablewrap"><table><thead><tr><th>Household</th><th>Address</th><th>Members</th><th>Manage</th></tr></thead><tbody>'+households.map(x=>'<tr><td>'+esc(x.household_name)+'</td><td>'+esc(x.address||'—')+'</td><td>'+esc(x.member_count)+'</td><td><button class="btn" data-house="'+esc(x.id)+'" data-house-name="'+esc(x.household_name)+'">Add member</button></td></tr>').join('')+'</tbody></table></div></div><div class="panel"><h2>Add a member to a household</h2><form id="householdMemberForm" class="entryform"><div class="formgrid"><label class="field">Household<select name="household_id" required><option value="">Select household</option>'+households.map(x=>'<option value="'+esc(x.id)+'">'+esc(x.household_name)+'</option>').join('')+'</select></label><label class="field">Member<select name="member_id" required><option value="">Select member</option>'+memberOpts+'</select></label><label class="field">Relationship<input name="relationship" value="member"></label><label class="field">Guardian<select name="is_guardian"><option value="false">No</option><option value="true">Yes</option></select></label><label class="field">Primary contact<select name="is_primary_contact"><option value="false">No</option><option value="true">Yes</option></select></label></div><button class="btn">Save household member</button><div id="householdMsg" class="formerror hidden"></div></form></div>';
+  $('householdForm').onsubmit=async e=>{e.preventDefault();const f=e.target;try{await api('households','POST',{household_name:f.elements.household_name.value,address:f.elements.address.value});await householdsPage(host);}catch(err){alert(err.message);}};
+  $('householdMemberForm').onsubmit=async e=>{e.preventDefault();const f=e.target;try{await api('household-members','POST',{household_id:f.elements.household_id.value,member_id:f.elements.member_id.value,relationship:f.elements.relationship.value,is_guardian:f.elements.is_guardian.value==='true',is_primary_contact:f.elements.is_primary_contact.value==='true'});$('householdMsg').textContent='Household member saved.';$('householdMsg').classList.remove('hidden');}catch(err){$('householdMsg').textContent=err.message;$('householdMsg').classList.remove('hidden');}};
+  host.querySelectorAll('[data-house]').forEach(b=>b.onclick=()=>{const f=$('householdMemberForm');f.elements.household_id.value=b.dataset.house;f.scrollIntoView({behavior:'smooth'});});
+ }catch(e){host.innerHTML='<div class="panel error">'+esc(e.message)+'</div>';}
+}
+async function groupsPage(host){
+ try{
+  const [g,m]=await Promise.all([api('groups'),api('members')]),groups=g.groups||[],members=m.members||[];
+  const groupOpts=groups.map(x=>'<option value="'+esc(x.id)+'">'+esc(x.name)+'</option>').join(''),memberOpts=members.map(x=>'<option value="'+esc(x.id)+'">'+esc(x.full_name||((x.first_name||'')+' '+(x.last_name||'')))+'</option>').join('');
+  host.innerHTML='<div class="panel"><h2>Ministry groups</h2><form id="groupForm" class="entryform"><div class="formgrid"><label class="field">Group name<input name="name" required></label><label class="field">Type<select name="group_type"><option>ministry</option><option>small group</option><option>choir</option><option>youth</option><option>children</option><option>outreach</option></select></label><label class="field">Description<input name="description"></label></div><button class="btn">Create group</button></form><div class="tablewrap"><table><thead><tr><th>Group</th><th>Type</th><th>Members</th><th>Status</th></tr></thead><tbody>'+groups.map(x=>'<tr><td>'+esc(x.name)+'</td><td>'+esc(x.group_type)+'</td><td>'+esc(x.member_count)+'</td><td>'+esc(x.is_active?'Active':'Inactive')+'</td></tr>').join('')+'</tbody></table></div></div><div class="panel"><h2>Assign member to group</h2><form id="groupMemberForm" class="entryform"><div class="formgrid"><label class="field">Group<select name="group_id" required><option value="">Select group</option>'+groupOpts+'</select></label><label class="field">Member<select name="member_id" required><option value="">Select member</option>'+memberOpts+'</select></label><label class="field">Role<input name="role" value="member"></label></div><button class="btn">Add member</button><div id="groupMsg" class="formerror hidden"></div></form></div>';
+  $('groupForm').onsubmit=async e=>{e.preventDefault();const f=e.target;try{await api('groups','POST',{name:f.elements.name.value,group_type:f.elements.group_type.value,description:f.elements.description.value});await groupsPage(host);}catch(err){alert(err.message);}};
+  $('groupMemberForm').onsubmit=async e=>{e.preventDefault();const f=e.target;try{await api('group-members','POST',{group_id:f.elements.group_id.value,member_id:f.elements.member_id.value,role:f.elements.role.value});$('groupMsg').textContent='Member added to group.';$('groupMsg').classList.remove('hidden');}catch(err){$('groupMsg').textContent=err.message;$('groupMsg').classList.remove('hidden');}};
+ }catch(e){host.innerHTML='<div class="panel error">'+esc(e.message)+'</div>';}
+}
+
 async function childCheckinPage(host){
  try{
   const d=await api('child-checkins'),rows=d.checkins||[];
