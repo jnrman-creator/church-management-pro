@@ -47,7 +47,7 @@ const resourceConfig = {
   contributions:{table:'contributions',select:'*',fields:['member_id','fund_id','amount','payment_method','reference','received_at','notes','branch_id'],required:['amount'],finance:true},
   expenses:{table:'expenses',select:'*',fields:['category','description','amount','expense_date','payment_method','branch_id','receipt_no'],required:['amount','category','description'],finance:true},
   events:{table:'events',select:'*',fields:['title','description','starts_at','ends_at','venue','branch_id'],required:['title','starts_at']},
-  funds:{table:'funds',select:'*',fields:['name','restricted','is_active'],required:['name'],finance:true,noBranch:true},
+  funds:{table:'funds',select:'*',fields:['name','restricted','is_active'],required:['name'],finance:true,noBranch:true,order:'t.name ASC'},
   departments:{table:'departments',select:'*',fields:['name','description'],required:['name'],noBranch:true},
   staff:{table:'cmp_staff',select:'*',fields:['full_name','role_title','phone','email','start_date','status','notes'],required:['full_name'],manager:true,noBranch:true},
   sermons:{table:'cmp_sermons',select:'*',fields:['sermon_date','reference','title','notes'],required:['reference'],noBranch:true},
@@ -138,7 +138,7 @@ module.exports=async(req,res)=>{
   if(cfg&&cfg.manager&&!isManager(user))return json(res,403,{error:'Administrator permission is required.'});
   if(cfg&&method==='GET'){
    const f=cfg.noBranch?{sql:'t.church_id=$1',values:[user.church_id]}:branchScope(user,'t');
-   const q=await pool.query(`SELECT ${cfg.select} FROM ${cfg.table} t WHERE ${f.sql} ORDER BY t.created_at DESC LIMIT 500`,f.values);
+   const q=await pool.query(`SELECT ${cfg.select} FROM ${cfg.table} t WHERE ${f.sql} ORDER BY ${cfg.order||'t.created_at DESC'} LIMIT 500`,f.values);
    return json(res,200,{[action]:q.rows});
   }
   if(cfg&&method==='POST'){
