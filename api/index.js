@@ -17,6 +17,21 @@ const json = (res, status, body, extra = {}) => {
 };
 const sha = value => crypto.createHash('sha256').update(value).digest('hex');
 const token = () => crypto.randomBytes(32).toString('base64url');
+const encryptionKey = () => {
+  const key=Buffer.from(process.env.PASTORAL_ENCRYPTION_KEY||'','base64');
+  if(key.length!==32)throw new Error('Pastoral encryption key is not configured');
+  return key;
+};
+const encryptField = value => {
+  const nonce=crypto.randomBytes(12),cipher=crypto.createCipheriv('aes-256-gcm',encryptionKey(),nonce);
+  const ciphertext=Buffer.concat([cipher.update(String(value),'utf8'),cipher.final()]);
+  return {ciphertext:ciphertext.toString('base64'),nonce:nonce.toString('base64'),auth_tag:cipher.getAuthTag().toString('base64')};
+};
+const decryptField = row => {
+  const decipher=crypto.createDecipheriv('aes-256-gcm',encryptionKey(),Buffer.from(row.nonce,'base64'));
+  decipher.setAuthTag(Buffer.from(row.auth_tag,'base64'));
+  return Buffer.concat([decipher.update(Buffer.from(row.ciphertext,'base64')),decipher.final()]).toString('utf8');
+};
 const cookies = req => Object.fromEntries((req.headers.cookie || '').split(';').map(v=>v.trim()).filter(Boolean).map(v=>{const i=v.indexOf('=');return [v.slice(0,i),decodeURIComponent(v.slice(i+1))];}));
 const cookieHeader = (value, maxAge) => `${COOKIE}=${value}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${maxAge}`;
 const sameOrigin = req => {const origin=req.headers.origin;if(!origin)return true;try{return new URL(origin).host===req.headers.host;}catch{return false;}};
@@ -337,6 +352,51 @@ module.exports=async(req,res)=>{
    return json(res,202,{message:q.rows[0],note:'Message queued. A provider worker still needs to deliver queued messages.'});
   }
 
+
+  if(action==='profile'&&method==='GET'){
+   return json(res,200,{church:{id:user.church_id,name:user.church_name},user:{id:user.id,email:user.email,full_name:user.full_name,role:user.role}});
+  }
+  if(action==='profile'&&method==='POST'){
+   if(!isManager(user))return json(res,403,{error:'Administrator permission is required.'});
+   const b=await bodyOf(req),name=String(b.name||'').trim();
+   if(!name)return json(res,400,{error:'Church name is required.'});
+   const q=await pool.query('UPDATE churches SET name=$1,updated_at=NOW() WHERE id=$2 RETURNING id,name,currency,timezone',[name,user.church_id]);
+   await audit(pool,user.church_id,user.id,'church.profile_updated','church',user.church_id);
+   return json(res,200,{church:q.rows[0]});
+  }
+  if(action==='pastoral-cases'&&method==='GET'){
+   if(!['owner','admin','pastor'].includes(user.role))return json(res,403,{error:'Pastor permission is required.'});
+   if(!process.env.PASTORAL_ENCRYPTION_KEY)return json(res,503,{error:'Encrypted pastoral notes are unavailable until the encryption key is configured.'});
+   const q=await pool.query('SELECT * FROM pastoral_secure_notes WHERE church_id=$1 ORDER BY created_at DESC LIMIT 300',[user.church_id]);
+   const cases=q.rows.map(row=>({id:row.id,member_id:row.member_id,case_title:row.case_title,case_status:row.case_status,sensitivity:row.sensitivity,assigned_to:row.assigned_to,created_at:row.created_at,note:decryptField(row)}));
+   await audit(pool,user.church_id,user.id,'pastoral.secure_read','pastoral_secure_notes',null,{count:cases.length});
+   return json(res,200,{cases});
+  }
+  if(action==='pastoral-cases'&&method==='POST'){
+   if(!['owner','admin','pastor'].includes(user.role))return json(res,403,{error:'Pastor permission is required.'});
+   if(!process.env.PASTORAL_ENCRYPTION_KEY)return json(res,503,{error:'Encrypted pastoral notes are unavailable until the encryption key is configured.'});
+   const b=await bodyOf(req),title=String(b.case_title||'').trim(),note=String(b.note||'').trim();
+   if(!title||!note)return json(res,400,{error:'Case title and confidential note are required.'});
+   if(b.member_id){const m=await pool.query('SELECT 1 FROM members WHERE id=$1 AND church_id=$2',[b.member_id,user.church_id]);if(!m.rowCount)return json(res,400,{error:'Invalid church member.'});}
+   const enc=encryptField(note);
+   const q=await pool.query('INSERT INTO pastoral_secure_notes(church_id,member_id,case_title,case_status,sensitivity,ciphertext,nonce,auth_tag,created_by,assigned_to) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id,case_title,case_status,sensitivity,created_at',[user.church_id,b.member_id||null,title,b.case_status||'open',b.sensitivity||'high',enc.ciphertext,enc.nonce,enc.auth_tag,user.id,b.assigned_to||null]);
+   await audit(pool,user.church_id,user.id,'pastoral.secure_created','pastoral_secure_note',q.rows[0].id);
+   return json(res,201,{case:q.rows[0]});
+  }
+  if(action==='accounting-report'&&method==='GET'){
+   if(!['owner','admin','accountant'].includes(user.role))return json(res,403,{error:'Finance permission is required.'});
+   const url=new URL(req.url,'https://app.invalid'),from=url.searchParams.get('from')||'1900-01-01',to=url.searchParams.get('to')||'2999-12-31',type=url.searchParams.get('type')||'profit-loss';
+   const q=await pool.query(\`SELECT a.code,a.name,a.account_type,
+     COALESCE(SUM(CASE WHEN j.id IS NOT NULL THEN l.debit ELSE 0 END),0)::numeric AS debit,
+     COALESCE(SUM(CASE WHEN j.id IS NOT NULL THEN l.credit ELSE 0 END),0)::numeric AS credit
+     FROM chart_accounts a LEFT JOIN journal_lines l ON l.account_id=a.id
+     LEFT JOIN journal_entries j ON j.id=l.entry_id AND j.church_id=a.church_id AND j.status='posted' AND j.entry_date BETWEEN $2 AND $3
+     WHERE a.church_id=$1 AND a.is_active=true GROUP BY a.id ORDER BY a.code\`,[user.church_id,from,to]);
+   const rows=q.rows.map(r=>({...r,net:Number(r.debit)-Number(r.credit)}));
+   if(type==='balance-sheet')return json(res,200,{report:rows.filter(r=>['asset','liability','equity'].includes(r.account_type)),from,to});
+   return json(res,200,{report:rows.filter(r=>['income','expense'].includes(r.account_type)),from,to});
+  }
+
   const cfg=resourceConfig[action];
   if(cfg&&cfg.finance&&!['owner','admin','accountant'].includes(user.role))return json(res,403,{error:'You do not have permission to access finance records.'});
   if(cfg&&cfg.care&&!['owner','admin','pastor'].includes(user.role))return json(res,403,{error:'You do not have permission to access pastoral care records.'});
@@ -361,9 +421,29 @@ module.exports=async(req,res)=>{
    const fields=cfg.fields.filter(f=>b[f]!==undefined);
    if(branchId&&!fields.includes('branch_id'))fields.push('branch_id');
    const cols=['church_id',...fields],vals=[user.church_id,...fields.map(f=>f==='branch_id'?branchId:b[f])],marks=cols.map((_,i)=>'$'+(i+1));
-   const q=await pool.query(`INSERT INTO ${cfg.table}(${cols.join(',')}) VALUES(${marks.join(',')}) RETURNING *`,vals);
-   await audit(pool,user.church_id,user.id,action+'.created',action,q.rows[0].id);
-   return json(res,201,{record:q.rows[0]});
+   const client=await pool.connect();
+   try{
+    await client.query('BEGIN');
+    const q=await client.query(\`INSERT INTO \${cfg.table}(\${cols.join(',')}) VALUES(\${marks.join(',')}) RETURNING *\`,vals);
+    let ledger=null;
+    if(action==='contributions'||action==='expenses'){
+     const method=String(b.payment_method||'cash').toLowerCase();
+     const cashCode=method.includes('bank')||method.includes('cheque')?'1010':method.includes('mobile')?'1020':'1000';
+     const debitCode=action==='contributions'?cashCode:'5000';
+     const creditCode=action==='contributions'?'4030':cashCode;
+     const debitAccount=await client.query('SELECT id FROM chart_accounts WHERE church_id=$1 AND code=$2',[user.church_id,debitCode]);
+     const creditAccount=await client.query('SELECT id FROM chart_accounts WHERE church_id=$1 AND code=$2',[user.church_id,creditCode]);
+     if(!debitAccount.rowCount||!creditAccount.rowCount)throw new Error('Default accounting accounts are missing. Run the chart-of-accounts migration.');
+     const amount=Number(b.amount);
+     const je=await client.query("INSERT INTO journal_entries(church_id,branch_id,entry_date,reference,description,status,created_by,posted_by,posted_at) VALUES($1,$2,$3,$4,$5,'posted',$6,$6,NOW()) RETURNING id",
+      [user.church_id,branchId,action==='contributions'?(b.received_at||new Date().toISOString().slice(0,10)):(b.expense_date||new Date().toISOString().slice(0,10)),b.reference||b.receipt_no||null,action==='contributions'?'Contribution received':'Expense: '+String(b.description||b.category),user.id]);
+     await client.query('INSERT INTO journal_lines(entry_id,account_id,description,debit,credit) VALUES($1,$2,$3,$4,0),($1,$5,$3,0,$4)',[je.rows[0].id,debitAccount.rows[0].id,action==='contributions'?'Contribution':'Expense',amount,creditAccount.rows[0].id]);
+     ledger={journal_id:je.rows[0].id,status:'posted'};
+    }
+    await audit(client,user.church_id,user.id,action+'.created',action,q.rows[0].id,ledger||{});
+    await client.query('COMMIT');
+    return json(res,201,{record:q.rows[0],ledger});
+   }catch(e){await client.query('ROLLBACK');throw e;}finally{client.release();}
   }
   return json(res,404,{error:'Unknown action or method'});
  }catch(error){console.error('Church Management Pro API error:',error);return json(res,500,{error:'Server error'});}
