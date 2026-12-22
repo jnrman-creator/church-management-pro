@@ -440,14 +440,17 @@ module.exports=async(req,res)=>{
 
 
   if(action==='profile'&&method==='GET'){
-   return json(res,200,{church:{id:user.church_id,name:user.church_name},user:{id:user.id,email:user.email,full_name:user.full_name,role:user.role}});
+   const q=await pool.query('SELECT id,name,currency,timezone FROM churches WHERE id=$1',[user.church_id]);
+   return json(res,200,{church:q.rows[0]||{id:user.church_id,name:user.church_name,currency:'GHS',timezone:'Africa/Accra'},user:{id:user.id,email:user.email,full_name:user.full_name,role:user.role}});
   }
   if(action==='profile'&&method==='POST'){
    if(!isManager(user))return json(res,403,{error:'Administrator permission is required.'});
-   const b=await bodyOf(req),name=String(b.name||'').trim();
+   const b=await bodyOf(req),name=String(b.name||'').trim(),currency=String(b.currency||'GHS').toUpperCase(),timezone=String(b.timezone||'Africa/Accra').trim();
    if(!name)return json(res,400,{error:'Church name is required.'});
-   const q=await pool.query('UPDATE churches SET name=$1,updated_at=NOW() WHERE id=$2 RETURNING id,name,currency,timezone',[name,user.church_id]);
-   await audit(pool,user.church_id,user.id,'church.profile_updated','church',user.church_id);
+   if(!['GHS','USD','GBP','EUR','NGN','AED'].includes(currency))return json(res,400,{error:'Choose a supported currency.'});
+   try{new Intl.DateTimeFormat('en',{timeZone:timezone});}catch{return json(res,400,{error:'Enter a valid timezone, for example Africa/Accra.'});}
+   const q=await pool.query('UPDATE churches SET name=$1,currency=$2,timezone=$3,updated_at=NOW() WHERE id=$4 RETURNING id,name,currency,timezone',[name,currency,timezone,user.church_id]);
+   await audit(pool,user.church_id,user.id,'church.profile_updated','church',user.church_id,{currency,timezone});
    return json(res,200,{church:q.rows[0]});
   }
   if(action==='pastoral-cases'&&method==='GET'){
