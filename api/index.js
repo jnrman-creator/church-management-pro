@@ -469,6 +469,20 @@ module.exports=async(req,res)=>{
    await audit(pool,user.church_id,user.id,'pastoral.secure_created','pastoral_secure_note',q.rows[0].id);
    return json(res,201,{case:q.rows[0]});
   }
+
+  if(action==='accounting-balance-sheet'&&method==='GET'){
+   if(!['owner','admin','accountant'].includes(user.role))return json(res,403,{error:'Finance permission is required.'});
+   const q=await pool.query(\`SELECT a.id,a.code,a.name,a.account_type,
+    COALESCE(SUM(CASE WHEN j.id IS NOT NULL THEN l.debit ELSE 0 END),0)::numeric AS debit,
+    COALESCE(SUM(CASE WHEN j.id IS NOT NULL THEN l.credit ELSE 0 END),0)::numeric AS credit
+    FROM chart_accounts a LEFT JOIN journal_lines l ON l.account_id=a.id
+    LEFT JOIN journal_entries j ON j.id=l.entry_id AND j.church_id=a.church_id AND j.status='posted'
+    WHERE a.church_id=$1 AND a.is_active=true AND a.account_type IN ('asset','liability','equity')
+    GROUP BY a.id ORDER BY a.code\`,[user.church_id]);
+   const report=q.rows.map(r=>({...r,balance:['asset'].includes(r.account_type)?Number(r.debit)-Number(r.credit):Number(r.credit)-Number(r.debit)}));
+   return json(res,200,{report});
+  }
+
   if(action==='accounting-report'&&method==='GET'){
    if(!['owner','admin','accountant'].includes(user.role))return json(res,403,{error:'Finance permission is required.'});
    const url=new URL(req.url,'https://app.invalid'),from=url.searchParams.get('from')||'1900-01-01',to=url.searchParams.get('to')||'2999-12-31',type=url.searchParams.get('type')||'profit-loss';
