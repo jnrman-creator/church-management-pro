@@ -165,7 +165,7 @@ module.exports=async(req,res)=>{
      const r=rows[i]||{},first=String(r.first_name||'').trim(),last=String(r.last_name||'').trim(),email=String(r.email||'').trim().toLowerCase(),phone=String(r.phone||'').trim();
      if(!first||!last){invalid++;if(errors.length<30)errors.push({row:i+2,error:'First name and last name are required.'});continue;}
      if(email||phone){
-      const dupe=await client.query('SELECT id FROM members WHERE church_id=$1 AND (($2<>'' AND lower(email)=lower($2)) OR ($3<>'' AND phone=$3)) LIMIT 1',[user.church_id,email,phone]);
+      const dupe=await client.query('SELECT id FROM members WHERE church_id=$1 AND ((length($2)>0 AND lower(email)=lower($2)) OR (length($3)>0 AND phone=$3)) LIMIT 1',[user.church_id,email,phone]);
       if(dupe.rowCount){duplicates++;continue;}
      }
      const branchId=r.branch_id||user.branch_id||null;
