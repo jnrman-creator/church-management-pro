@@ -58,5 +58,31 @@
 </div>
 <div id="app" class="shell hidden"><aside class="side"><div class="brand"><span class="brandmark">✦</span><span>CHURCH MANAGEMENT<br>PRO</span></div><nav class="nav" id="nav"></nav></aside>
 <main class="main"><header class="top"><div><div class="muted" id="churchLabel">Church workspace</div><h1 id="pageTitle">Dashboard</h1></div><div class="topright"><span class="userlabel" id="userLabel"></span><button class="btn secondary" id="logoutBtn">Sign out</button></div></header><section id="content"></section></main></div>
+<script>
+(function(){
+  var messages = [
+    {eyebrow:"ONE CONNECTED CHURCH",title:"Lead with purpose.<br>Serve with clarity.",copy:"Bring your people, ministries and church operations together in one thoughtful workspace.",foot:"A calmer way to manage the work behind your ministry."},
+    {eyebrow:"PEOPLE. PURPOSE. COMMUNITY.",title:"Every person matters.<br>Every connection counts.",copy:"Keep your church community connected with clear member records, family groups and attendance.",foot:"Make room for stronger relationships and meaningful care."},
+    {eyebrow:"STEWARDSHIP MADE CLEAR",title:"Manage resources.<br>Multiply your impact.",copy:"See giving, expenses and church finances in one organised place, with better visibility for every decision.",foot:"Confidence and clarity for responsible stewardship."},
+    {eyebrow:"MINISTRY IN MOTION",title:"Equip your teams.<br>Empower your mission.",copy:"Coordinate ministries, volunteers and activities so your people can focus on serving with purpose.",foot:"Bring every ministry closer to the mission."},
+    {eyebrow:"A CLEARER WAY FORWARD",title:"Less administration.<br>More meaningful ministry.",copy:"Simplify everyday church operations with one workspace designed to help your team stay organised.",foot:"Give your team more time for what matters most."},
+    {eyebrow:"BUILT FOR YOUR CHURCH",title:"Stay organised.<br>Grow together.",copy:"From attendance to administration, keep the important parts of church life working in harmony.",foot:"One workspace. A more connected church."}
+  ];
+  var last = -1;
+  try { last = Number(sessionStorage.getItem("cmpWelcomeMessageIndex")); } catch(e) {}
+  var next = Math.floor(Math.random() * messages.length);
+  if (messages.length > 1 && next === last) next = (next + 1 + Math.floor(Math.random() * (messages.length - 1))) % messages.length;
+  var item = messages[next];
+  var eyebrow = document.querySelector(".auth-copy .eyebrow");
+  var heading = document.querySelector(".auth-copy h2");
+  var copy = document.querySelector(".auth-copy p");
+  var foot = document.querySelector(".auth-foot");
+  if (eyebrow) eyebrow.textContent = item.eyebrow;
+  if (heading) heading.innerHTML = item.title;
+  if (copy) copy.textContent = item.copy;
+  if (foot) foot.textContent = item.foot;
+  try { sessionStorage.setItem("cmpWelcomeMessageIndex", String(next)); } catch(e) {}
+})();
+</script>
 <script src="/app.js" defer></script><script>if('serviceWorker' in navigator)navigator.serviceWorker.register('/sw.js').catch(function(){});</script>
 </body></html>
