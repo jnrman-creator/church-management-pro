@@ -18,7 +18,7 @@ const json = (res, status, body, extra = {}) => {
 const sha = value => crypto.createHash('sha256').update(value).digest('hex');
 const token = () => crypto.randomBytes(32).toString('base64url');
 const encryptionKey = () => {
-  const key=Buffer.from(process.env.PASTORAL_ENCRYPTION_KEY||'','base64');
+  const key=Buffer.from(process.env.PASTORAL_ENCRYPTION_KEY||'','hex');
   if(key.length!==32)throw new Error('Pastoral encryption key is not configured');
   return key;
 };
