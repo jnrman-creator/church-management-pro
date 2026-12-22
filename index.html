@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#21134f"><link rel="manifest" href="/manifest.webmanifest">
+<title>CHURCH MANAGEMENT PRO</title>
+<style>
+:root{font-family:Inter,ui-sans-serif,system-ui,-apple-system,Segoe UI,sans-serif;color:#201b35;background:#f6f5fa;font-synthesis:none}*{box-sizing:border-box}body{margin:0;min-height:100vh}.shell{display:grid;grid-template-columns:250px 1fr;min-height:100vh}.side{background:#21134f;color:#fff;padding:26px 18px}.brand{font-size:17px;font-weight:850;letter-spacing:.04em;line-height:1.4;margin:0 8px 36px}.nav button{display:block;width:100%;border:0;background:transparent;color:#d8d1ed;text-align:left;padding:13px 14px;border-radius:11px;margin:5px 0;font:inherit;cursor:pointer}.nav button.active,.nav button:hover{background:#6d4bdd;color:white}.main{padding:30px;max-width:1500px;width:100%;margin:auto}.top{display:flex;justify-content:space-between;gap:20px;align-items:center;margin-bottom:28px}.muted{color:#79748a}.grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px}.card{background:white;border:1px solid #ece9f4;border-radius:17px;padding:21px;box-shadow:0 5px 20px #26115c08}.metric{font-size:29px;font-weight:800;margin-top:12px}.section{margin-top:22px}.btn{border:0;background:#6242cc;color:white;padding:11px 16px;border-radius:10px;font-weight:700;cursor:pointer}.btn.alt{background:#eee9fb;color:#4b329e}.field{display:grid;gap:6px;margin:12px 0}.field input,.field select{width:100%;padding:12px;border:1px solid #ddd8e9;border-radius:9px;font:inherit}.table{width:100%;border-collapse:collapse}.table th,.table td{text-align:left;padding:12px;border-bottom:1px solid #eeeaf4}.auth{max-width:440px;margin:8vh auto;padding:30px}.auth h1{color:#37236f}.hidden{display:none!important}.notice{padding:12px;border-radius:10px;background:#f0edfa;color:#49358c;margin:12px 0}.empty{padding:34px;text-align:center;color:#898398}@media(max-width:900px){.shell{grid-template-columns:1fr}.side{padding:14px}.brand{margin:3px 8px 12px}.nav{display:flex;overflow:auto}.nav button{white-space:nowrap;width:auto}.main{padding:18px}.grid{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:540px){.grid{grid-template-columns:1fr}.top{align-items:flex-start;flex-direction:column}}
+</style>
+</head>
+<body>
+<div id="auth" class="auth card">
+<h1>CHURCH MANAGEMENT PRO</h1><p class="muted">Manage your church and branches in one place.</p>
+<div id="authNotice" class="notice hidden"></div>
+<div id="loginForm">
+<h2>Welcome back</h2><label class="field">Email<input id="loginEmail" type="email" autocomplete="username"></label><label class="field">Password<input id="loginPassword" type="password" autocomplete="current-password"></label><button class="btn" id="loginBtn">Sign in</button><p class="muted">New church? <a href="#" id="showRegister">Create an account</a></p>
+</div>
+<div id="registerForm" class="hidden">
+<h2>Register your church</h2><label class="field">Church name<input id="churchName"></label><label class="field">Your full name<input id="fullName"></label><label class="field">Email<input id="registerEmail" type="email"></label><label class="field">Password (12+ characters)<input id="registerPassword" type="password"></label><button class="btn" id="registerBtn">Create church account</button><p class="muted">Already registered? <a href="#" id="showLogin">Sign in</a></p>
+</div>
+</div>
+<div id="app" class="shell hidden">
+<aside class="side"><div class="brand">CHURCH MANAGEMENT PRO</div><div class="nav" id="nav"></div></aside>
+<main class="main"><div class="top"><div><div class="muted" id="churchLabel">Church workspace</div><h1 id="pageTitle">Dashboard</h1></div><div><span id="userLabel"></span> <button class="btn alt" id="logoutBtn">Sign out</button></div></div><div id="content"></div></main>
+</div>
+<script>
+const $=id=>document.getElementById(id);
+let currentUser=null, page='Dashboard';
+const api=async(action,method='GET',data)=>{const r=await fetch('/api?action='+encodeURIComponent(action),{method,headers:data?{'Content-Type':'application/json'}:{},body:data?JSON.stringify(data):undefined,credentials:'same-origin'});const d=await r.json();if(!r.ok)throw Error(d.error||'Request failed');return d};
+const notice=t=>{$('authNotice').textContent=t;$('authNotice').classList.remove('hidden')};
+const navItems=['Dashboard','Members','Branches','Contributions','Expenses','Events','Settings'];
+function renderNav(){$('nav').innerHTML=navItems.map(n=>'<button class="'+(n===page?'active':'')+'" data-page="'+n+'">'+n+'</button>').join('');$('nav').querySelectorAll('button').forEach(b=>b.onclick=()=>showPage(b.dataset.page))}
+function showAuth(register=false){$('auth').classList.remove('hidden');$('app').classList.add('hidden');$('loginForm').classList.toggle('hidden',register);$('registerForm').classList.toggle('hidden',!register);$('authNotice').classList.add('hidden')}
+async function start(){const d=await api('me');currentUser=d.user;$('auth').classList.add('hidden');$('app').classList.remove('hidden');$('churchLabel').textContent=currentUser.church_name||'Church workspace';$('userLabel').textContent=currentUser.full_name;showPage('Dashboard')}
+async function showPage(name){page=name;$('pageTitle').textContent=name;renderNav();const host=$('content');host.innerHTML='<div class="card empty">Loading…</div>';
+try{
+if(name==='Dashboard'){const d=await api('summary');host.innerHTML='<div class="grid">'+[['Members',d.members],['Contributions','GHS '+Number(d.income).toLocaleString()],['Expenses','GHS '+Number(d.expenses).toLocaleString()],['Upcoming events',d.upcomingEvents]].map(x=>'<div class="card"><div class="muted">'+x[0]+'</div><div class="metric">'+x[1]+'</div></div>').join('')+'</div><div class="card section"><h3>Welcome to your church workspace</h3><p class="muted">Use the navigation to manage the records available in this foundation release.</p></div>';return}
+if(name==='Settings'){host.innerHTML='<div class="card"><h3>Account</h3><p>'+currentUser.full_name+'</p><p class="muted">'+currentUser.email+' · '+currentUser.role+'</p><p class="muted">Church: '+(currentUser.church_name||'')+'</p></div>';return}
+const action=name.toLowerCase();
+if(name==='Branches'){const d=await api('branches');host.innerHTML='<div class="card"><div class="top"><h3>Branches</h3>'+(currentUser.role==='owner'||currentUser.role==='admin'?'<button class="btn" id="addBtn">Add branch</button>':'')+'</div><div id="addArea"></div><table class="table"><thead><tr><th>Branch</th><th>Location</th><th>Status</th></tr></thead><tbody>'+d.branches.map(x=>'<tr><td>'+x.name+'</td><td>'+(x.location||'—')+'</td><td>'+(x.is_active?'Active':'Inactive')+'</td></tr>').join('')+'</tbody></table></div>';if($('addBtn'))$('addBtn').onclick=()=>{$('addArea').innerHTML='<div class="field"><input id="newBranch" placeholder="Branch name"></div><div class="field"><input id="newLocation" placeholder="Location"></div><button class="btn" id="saveBranch">Save branch</button>';$('saveBranch').onclick=async()=>{try{await api('branches','POST',{name:$('newBranch').value,location:$('newLocation').value});showPage('Branches')}catch(e){alert(e.message)}}};return}
+const d=await api(action);const rows=d[action]||[];const keys=rows.length?Object.keys(rows[0]).filter(k=>!['id','church_id','created_at','updated_at','password_hash'].includes(k)).slice(0,6):[];
+host.innerHTML='<div class="card"><h3>'+name+'</h3><p class="muted">Showing up to 500 records.</p>'+(rows.length?'<table class="table"><thead><tr>'+keys.map(k=>'<th>'+k.replaceAll('_',' ')+'</th>').join('')+'</tr></thead><tbody>'+rows.map(row=>'<tr>'+keys.map(k=>'<td>'+String(row[k]??'—')+'</td>').join('')+'</tr>').join('')+'</tbody></table>':'<div class="empty">No '+name.toLowerCase()+' records yet.</div>')+'</div>';
+}catch(e){host.innerHTML='<div class="card notice">'+e.message+'</div>'}}
+$('showRegister').onclick=e=>{e.preventDefault();showAuth(true)};$('showLogin').onclick=e=>{e.preventDefault();showAuth(false)};
+$('loginBtn').onclick=async()=>{try{await api('login','POST',{email:$('loginEmail').value,password:$('loginPassword').value});await start()}catch(e){notice(e.message)}};
+$('registerBtn').onclick=async()=>{try{await api('register','POST',{churchName:$('churchName').value,fullName:$('fullName').value,email:$('registerEmail').value,password:$('registerPassword').value});await start()}catch(e){notice(e.message)}};
+$('logoutBtn').onclick=async()=>{await api('logout','POST',{});currentUser=null;showAuth(false)};
+start().catch(()=>showAuth(false));
+if('serviceWorker' in navigator)navigator.serviceWorker.register('/sw.js').catch(()=>{});
+</script>
+</body></html>
