@@ -62,3 +62,11 @@ test('member import validates rows and skips duplicates', () => {
   assert.match(app, /function parseCSV/);
   assert.match(app, /Import CSV/);
 });
+
+test('online giving uses signed Paystack webhooks and idempotent payment status', () => {
+  assert.match(api, /action==='paystack-webhook'/);
+  assert.match(api, /timingSafeEqual/);
+  assert.match(api, /status==='success'/);
+  assert.match(api, /action==='giving-checkout'/);
+  assert.ok(app.includes("name:'Online Giving'"));
+});
