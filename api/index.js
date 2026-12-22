@@ -132,6 +132,211 @@ module.exports=async(req,res)=>{
    await audit(pool,user.church_id,user.id,'branch.created','branch',q.rows[0].id);
    return json(res,201,{branch:{...q.rows[0],is_active:true}});
   }
+
+  if(action==='households'&&method==='GET'){
+   const f=branchScope(user,'h');
+   const q=await pool.query(\`SELECT h.id,h.household_name,h.address,h.branch_id,h.primary_contact_member_id,h.created_at,
+      COUNT(hm.member_id)::int AS member_count
+      FROM households h LEFT JOIN household_members hm ON hm.household_id=h.id
+      WHERE \${f.sql} GROUP BY h.id ORDER BY h.household_name LIMIT 500\`,f.values);
+   return json(res,200,{households:q.rows});
+  }
+  if(action==='households'&&method==='POST'){
+   if(!isManager(user)&&user.role!=='pastor')return json(res,403,{error:'Pastor or administrator permission is required.'});
+   const b=await bodyOf(req),name=String(b.household_name||'').trim(),branchId=b.branch_id||user.branch_id||null;
+   if(!name)return json(res,400,{error:'Household name is required.'});
+   if(branchId){const br=await pool.query('SELECT 1 FROM branches WHERE id=$1 AND church_id=$2',[branchId,user.church_id]);if(!br.rowCount)return json(res,400,{error:'Invalid branch.'});}
+   const c=await pool.connect();
+   try{
+    await c.query('BEGIN');
+    const h=await c.query('INSERT INTO households(church_id,branch_id,household_name,address,primary_contact_member_id) VALUES($1,$2,$3,$4,$5) RETURNING *',[user.church_id,branchId,name,b.address||null,b.primary_contact_member_id||null]);
+    for(const item of (Array.isArray(b.members)?b.members:[])){
+     const member=await c.query('SELECT id FROM members WHERE id=$1 AND church_id=$2',[item.member_id,user.church_id]);
+     if(!member.rowCount)continue;
+     await c.query('INSERT INTO household_members(household_id,member_id,relationship,is_guardian,is_primary_contact) VALUES($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING',[h.rows[0].id,item.member_id,item.relationship||'member',!!item.is_guardian,!!item.is_primary_contact]);
+    }
+    await audit(c,user.church_id,user.id,'household.created','household',h.rows[0].id);
+    await c.query('COMMIT');return json(res,201,{household:h.rows[0]});
+   }catch(e){await c.query('ROLLBACK');throw e;}finally{c.release();}
+  }
+  if(action==='household-members'&&method==='GET'){
+   const id=new URL(req.url,'https://app.invalid').searchParams.get('household_id');
+   const q=await pool.query(\`SELECT hm.member_id,hm.relationship,hm.is_guardian,hm.is_primary_contact,
+      m.member_no,m.first_name,m.last_name,m.phone,m.email
+      FROM household_members hm JOIN households h ON h.id=hm.household_id
+      JOIN members m ON m.id=hm.member_id WHERE h.id=$1 AND h.church_id=$2 ORDER BY hm.is_primary_contact DESC,m.first_name,m.last_name\`,[id,user.church_id]);
+   return json(res,200,{members:q.rows});
+  }
+  if(action==='household-members'&&method==='POST'){
+   if(!isManager(user)&&user.role!=='pastor')return json(res,403,{error:'Pastor or administrator permission is required.'});
+   const b=await bodyOf(req);
+   const chk=await pool.query('SELECT 1 FROM households WHERE id=$1 AND church_id=$2',[b.household_id,user.church_id]);
+   const mem=await pool.query('SELECT 1 FROM members WHERE id=$1 AND church_id=$2',[b.member_id,user.church_id]);
+   if(!chk.rowCount||!mem.rowCount)return json(res,400,{error:'Choose a household and member belonging to this church.'});
+   await pool.query('INSERT INTO household_members(household_id,member_id,relationship,is_guardian,is_primary_contact) VALUES($1,$2,$3,$4,$5) ON CONFLICT(household_id,member_id) DO UPDATE SET relationship=EXCLUDED.relationship,is_guardian=EXCLUDED.is_guardian,is_primary_contact=EXCLUDED.is_primary_contact',[b.household_id,b.member_id,b.relationship||'member',!!b.is_guardian,!!b.is_primary_contact]);
+   await audit(pool,user.church_id,user.id,'household.member_added','household',b.household_id);
+   return json(res,201,{ok:true});
+  }
+  if(action==='groups'&&method==='GET'){
+   const q=await pool.query(\`SELECT g.*,COUNT(gm.member_id)::int AS member_count
+    FROM ministry_groups g LEFT JOIN ministry_group_members gm ON gm.group_id=g.id AND gm.status='active'
+    WHERE g.church_id=$1 GROUP BY g.id ORDER BY g.name\`,[user.church_id]);
+   return json(res,200,{groups:q.rows});
+  }
+  if(action==='groups'&&method==='POST'){
+   if(!['owner','admin','pastor'].includes(user.role))return json(res,403,{error:'Pastor or administrator permission is required.'});
+   const b=await bodyOf(req),name=String(b.name||'').trim();
+   if(!name)return json(res,400,{error:'Group name is required.'});
+   if(b.leader_member_id){const m=await pool.query('SELECT 1 FROM members WHERE id=$1 AND church_id=$2',[b.leader_member_id,user.church_id]);if(!m.rowCount)return json(res,400,{error:'Invalid group leader.'});}
+   const q=await pool.query('INSERT INTO ministry_groups(church_id,branch_id,department_id,name,description,group_type,leader_member_id) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING *',[user.church_id,b.branch_id||user.branch_id||null,b.department_id||null,name,b.description||null,b.group_type||'ministry',b.leader_member_id||null]);
+   await audit(pool,user.church_id,user.id,'group.created','ministry_group',q.rows[0].id);
+   return json(res,201,{group:q.rows[0]});
+  }
+  if(action==='group-members'&&method==='GET'){
+   const q=await pool.query(\`SELECT gm.*,m.first_name,m.last_name,m.phone,m.email,g.name AS group_name
+    FROM ministry_group_members gm JOIN ministry_groups g ON g.id=gm.group_id
+    JOIN members m ON m.id=gm.member_id WHERE g.church_id=$1 ORDER BY g.name,m.first_name\`,[user.church_id]);
+   return json(res,200,{members:q.rows});
+  }
+  if(action==='group-members'&&method==='POST'){
+   if(!['owner','admin','pastor'].includes(user.role))return json(res,403,{error:'Pastor or administrator permission is required.'});
+   const b=await bodyOf(req);
+   const g=await pool.query('SELECT id FROM ministry_groups WHERE id=$1 AND church_id=$2',[b.group_id,user.church_id]);
+   const m=await pool.query('SELECT id FROM members WHERE id=$1 AND church_id=$2',[b.member_id,user.church_id]);
+   if(!g.rowCount||!m.rowCount)return json(res,400,{error:'Choose a valid group and church member.'});
+   await pool.query('INSERT INTO ministry_group_members(group_id,member_id,role,status) VALUES($1,$2,$3,$4) ON CONFLICT(group_id,member_id) DO UPDATE SET role=EXCLUDED.role,status=EXCLUDED.status',[b.group_id,b.member_id,b.role||'member',b.status||'active']);
+   return json(res,201,{ok:true});
+  }
+  if(action==='volunteers'&&method==='GET'){
+   const q=await pool.query(\`SELECT v.*,m.first_name,m.last_name,g.name AS group_name,e.title AS event_title
+    FROM volunteer_assignments v JOIN members m ON m.id=v.member_id
+    LEFT JOIN ministry_groups g ON g.id=v.group_id LEFT JOIN events e ON e.id=v.event_id
+    WHERE v.church_id=$1 ORDER BY v.starts_at DESC NULLS LAST LIMIT 500\`,[user.church_id]);
+   return json(res,200,{volunteers:q.rows});
+  }
+  if(action==='volunteers'&&method==='POST'){
+   if(!['owner','admin','pastor'].includes(user.role))return json(res,403,{error:'Pastor or administrator permission is required.'});
+   const b=await bodyOf(req);
+   const m=await pool.query('SELECT id FROM members WHERE id=$1 AND church_id=$2',[b.member_id,user.church_id]);
+   if(!m.rowCount||!String(b.role_name||'').trim())return json(res,400,{error:'Choose a church member and enter a volunteer role.'});
+   const q=await pool.query('INSERT INTO volunteer_assignments(church_id,branch_id,member_id,event_id,group_id,role_name,starts_at,ends_at,status,notes,created_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING *',[user.church_id,b.branch_id||user.branch_id||null,b.member_id,b.event_id||null,b.group_id||null,String(b.role_name).trim(),b.starts_at||null,b.ends_at||null,b.status||'assigned',b.notes||null,user.id]);
+   await audit(pool,user.church_id,user.id,'volunteer.assigned','volunteer_assignment',q.rows[0].id);
+   return json(res,201,{assignment:q.rows[0]});
+  }
+  if(action==='child-checkins'&&method==='GET'){
+   const q=await pool.query(\`SELECT cc.id,cc.service_name,cc.checked_in_at,cc.status,cc.pickup_name,
+    cm.first_name AS child_first_name,cm.last_name AS child_last_name,
+    gm.first_name AS guardian_first_name,gm.last_name AS guardian_last_name
+    FROM child_checkins cc JOIN members cm ON cm.id=cc.child_member_id
+    JOIN members gm ON gm.id=cc.guardian_member_id
+    WHERE cc.church_id=$1 AND cc.status='checked_in' ORDER BY cc.checked_in_at DESC LIMIT 200\`,[user.church_id]);
+   return json(res,200,{checkins:q.rows});
+  }
+  if(action==='child-checkins'&&method==='POST'){
+   if(!['owner','admin','pastor','staff'].includes(user.role))return json(res,403,{error:'Staff permission is required.'});
+   const b=await bodyOf(req),child=b.child_member_id,guardian=b.guardian_member_id;
+   if(!child||!guardian||child===guardian||!String(b.service_name||'').trim()||!String(b.pickup_name||'').trim())return json(res,400,{error:'Child, guardian, service and authorised pickup name are required.'});
+   const relation=await pool.query(\`SELECT 1 FROM household_members child
+    JOIN household_members guardian ON guardian.household_id=child.household_id
+    JOIN households h ON h.id=child.household_id
+    WHERE child.member_id=$1 AND guardian.member_id=$2 AND guardian.is_guardian=true AND h.church_id=$3 LIMIT 1\`,[child,guardian,user.church_id]);
+   if(!relation.rowCount)return json(res,403,{error:'The selected guardian is not authorised for this child in the same household.'});
+   const code=String(crypto.randomInt(100000,1000000));
+   const q=await pool.query('INSERT INTO child_checkins(church_id,branch_id,child_member_id,guardian_member_id,service_name,pickup_name,pickup_code_hash,checked_in_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id,service_name,checked_in_at,status',[user.church_id,user.branch_id||null,child,guardian,String(b.service_name).trim(),String(b.pickup_name).trim(),sha(code),user.id]);
+   await audit(pool,user.church_id,user.id,'child.checked_in','child_checkin',q.rows[0].id);
+   return json(res,201,{checkin:q.rows[0],pickup_code:code,note:'Give this one-time pickup code to the authorised guardian. It is not stored in readable form.'});
+  }
+  if(action==='child-checkout'&&method==='POST'){
+   if(!['owner','admin','pastor','staff'].includes(user.role))return json(res,403,{error:'Staff permission is required.'});
+   const b=await bodyOf(req),code=String(b.pickup_code||''),released=String(b.released_to||'').trim();
+   if(!b.checkin_id||!/^\d{6}$/.test(code)||!released)return json(res,400,{error:'Check-in, six-digit pickup code and recipient name are required.'});
+   const q=await pool.query("UPDATE child_checkins SET status='checked_out',checked_out_at=NOW(),checked_out_by=$1,released_to=$2 WHERE id=$3 AND church_id=$4 AND status='checked_in' AND pickup_code_hash=$5 RETURNING id,checked_out_at,status,released_to",[user.id,released,b.checkin_id,user.church_id,sha(code)]);
+   if(!q.rowCount)return json(res,403,{error:'Pickup code is invalid or this child has already been released.'});
+   await audit(pool,user.church_id,user.id,'child.checked_out','child_checkin',q.rows[0].id);
+   return json(res,200,{checkin:q.rows[0]});
+  }
+  if(action==='accounting-accounts'&&method==='GET'){
+   if(!['owner','admin','accountant'].includes(user.role))return json(res,403,{error:'Finance permission is required.'});
+   const q=await pool.query('SELECT id,code,name,account_type,is_system,is_active FROM chart_accounts WHERE church_id=$1 ORDER BY code',[user.church_id]);
+   return json(res,200,{accounts:q.rows});
+  }
+  if(action==='accounting-journals'&&method==='GET'){
+   if(!['owner','admin','accountant'].includes(user.role))return json(res,403,{error:'Finance permission is required.'});
+   const q=await pool.query(\`SELECT j.id,j.entry_date,j.reference,j.description,j.status,j.created_at,
+     COALESCE(SUM(l.debit),0)::numeric AS debit_total,COALESCE(SUM(l.credit),0)::numeric AS credit_total
+     FROM journal_entries j LEFT JOIN journal_lines l ON l.entry_id=j.id
+     WHERE j.church_id=$1 GROUP BY j.id ORDER BY j.entry_date DESC,j.created_at DESC LIMIT 500\`,[user.church_id]);
+   return json(res,200,{journals:q.rows});
+  }
+  if(action==='accounting-journals'&&method==='POST'){
+   if(!['owner','admin','accountant'].includes(user.role))return json(res,403,{error:'Finance permission is required.'});
+   const b=await bodyOf(req),lines=Array.isArray(b.lines)?b.lines:[];
+   if(!String(b.description||'').trim()||lines.length<2)return json(res,400,{error:'Description and at least two journal lines are required.'});
+   let debit=0,credit=0;
+   for(const line of lines){const d=Number(line.debit||0),c=Number(line.credit||0);if(!line.account_id||!Number.isFinite(d)||!Number.isFinite(c)||d<0||c<0||((d>0)===(c>0)))return json(res,400,{error:'Each line must contain either a positive debit or a positive credit.'});debit+=d;credit+=c;}
+   if(Math.abs(debit-credit)>0.005)return json(res,400,{error:'Journal is not balanced. Total debit must equal total credit.'});
+   const ids=[...new Set(lines.map(x=>x.account_id))];
+   const ac=await pool.query('SELECT id FROM chart_accounts WHERE church_id=$1 AND is_active=true AND id=ANY($2::uuid[])',[user.church_id,ids]);
+   if(ac.rowCount!==ids.length)return json(res,400,{error:'One or more accounts are invalid for this church.'});
+   const client=await pool.connect();
+   try{await client.query('BEGIN');
+    const h=await client.query("INSERT INTO journal_entries(church_id,branch_id,entry_date,reference,description,status,created_by) VALUES($1,$2,$3,$4,$5,'draft',$6) RETURNING *",[user.church_id,user.branch_id||null,b.entry_date||new Date().toISOString().slice(0,10),b.reference||null,String(b.description).trim(),user.id]);
+    for(const line of lines)await client.query('INSERT INTO journal_lines(entry_id,account_id,description,debit,credit) VALUES($1,$2,$3,$4,$5)',[h.rows[0].id,line.account_id,line.description||null,Number(line.debit||0),Number(line.credit||0)]);
+    await audit(client,user.church_id,user.id,'journal.created','journal_entry',h.rows[0].id,{debit,credit});
+    await client.query('COMMIT');return json(res,201,{journal:h.rows[0],debit,credit});
+   }catch(e){await client.query('ROLLBACK');throw e;}finally{client.release();}
+  }
+  if(action==='accounting-post'&&method==='POST'){
+   if(!['owner','admin','accountant'].includes(user.role))return json(res,403,{error:'Finance permission is required.'});
+   const b=await bodyOf(req),client=await pool.connect();
+   try{await client.query('BEGIN');
+    const h=await client.query('SELECT id,status FROM journal_entries WHERE id=$1 AND church_id=$2 FOR UPDATE',[b.journal_id,user.church_id]);
+    if(!h.rowCount||h.rows[0].status!=='draft'){await client.query('ROLLBACK');return json(res,409,{error:'Only an existing draft journal can be posted.'});}
+    const totals=await client.query('SELECT COALESCE(SUM(debit),0) AS debit,COALESCE(SUM(credit),0) AS credit,COUNT(*)::int AS lines FROM journal_lines WHERE entry_id=$1',[b.journal_id]);
+    const t=totals.rows[0];if(t.lines<2||Math.abs(Number(t.debit)-Number(t.credit))>0.005){await client.query('ROLLBACK');return json(res,400,{error:'Journal must have at least two balanced lines before posting.'});}
+    await client.query("UPDATE journal_entries SET status='posted',posted_by=$1,posted_at=NOW() WHERE id=$2",[user.id,b.journal_id]);
+    await audit(client,user.church_id,user.id,'journal.posted','journal_entry',b.journal_id,{debit:t.debit,credit:t.credit});
+    await client.query('COMMIT');return json(res,200,{ok:true,journal_id:b.journal_id});
+   }catch(e){await client.query('ROLLBACK');throw e;}finally{client.release();}
+  }
+  if(action==='accounting-trial-balance'&&method==='GET'){
+   if(!['owner','admin','accountant'].includes(user.role))return json(res,403,{error:'Finance permission is required.'});
+   const q=await pool.query(\`SELECT a.id,a.code,a.name,a.account_type,
+     COALESCE(SUM(l.debit),0)::numeric AS debit,COALESCE(SUM(l.credit),0)::numeric AS credit,
+     COALESCE(SUM(l.debit-l.credit),0)::numeric AS net
+     FROM chart_accounts a LEFT JOIN journal_lines l ON l.account_id=a.id
+     LEFT JOIN journal_entries j ON j.id=l.entry_id AND j.status='posted' AND j.church_id=a.church_id
+     WHERE a.church_id=$1 AND a.is_active=true GROUP BY a.id ORDER BY a.code\`,[user.church_id]);
+   return json(res,200,{accounts:q.rows});
+  }
+  if(action==='giving-plans'&&method==='GET'){
+   if(!['owner','admin','accountant'].includes(user.role))return json(res,403,{error:'Finance permission is required.'});
+   const q=await pool.query('SELECT * FROM giving_plans WHERE church_id=$1 ORDER BY created_at DESC LIMIT 500',[user.church_id]);
+   return json(res,200,{plans:q.rows,online_provider_configured:!!process.env.PAYSTACK_SECRET_KEY});
+  }
+  if(action==='giving-plans'&&method==='POST'){
+   if(!['owner','admin','accountant'].includes(user.role))return json(res,403,{error:'Finance permission is required.'});
+   const b=await bodyOf(req),amount=Number(b.amount);
+   if(!Number.isFinite(amount)||amount<=0||!['weekly','monthly','quarterly','annually'].includes(b.frequency)||!b.next_due_date)return json(res,400,{error:'Enter a valid amount, frequency and next due date.'});
+   if(b.member_id){const m=await pool.query('SELECT 1 FROM members WHERE id=$1 AND church_id=$2',[b.member_id,user.church_id]);if(!m.rowCount)return json(res,400,{error:'Invalid member.'});}
+   const q=await pool.query("INSERT INTO giving_plans(church_id,member_id,fund_id,amount,frequency,next_due_date,status,provider) VALUES($1,$2,$3,$4,$5,$6,'pending_setup','paystack') RETURNING *",[user.church_id,b.member_id||null,b.fund_id||null,amount,b.frequency,b.next_due_date]);
+   return json(res,201,{plan:q.rows[0],online_provider_configured:!!process.env.PAYSTACK_SECRET_KEY,note:process.env.PAYSTACK_SECRET_KEY?'Payment provider is configured; hosted checkout activation is the next step.':'Add PAYSTACK_SECRET_KEY in Vercel environment settings before activating live online giving.'});
+  }
+  if(action==='communications'&&method==='GET'){
+   if(!isManager(user))return json(res,403,{error:'Administrator permission is required.'});
+   const q=await pool.query('SELECT id,channel,recipient,subject,status,created_at,sent_at,error_message FROM communication_outbox WHERE church_id=$1 ORDER BY created_at DESC LIMIT 200',[user.church_id]);
+   return json(res,200,{messages:q.rows,email_configured:!!process.env.RESEND_API_KEY,sms_configured:!!process.env.HUBTEL_CLIENT_ID&&!!process.env.HUBTEL_CLIENT_SECRET});
+  }
+  if(action==='communications'&&method==='POST'){
+   if(!isManager(user))return json(res,403,{error:'Administrator permission is required.'});
+   const b=await bodyOf(req);
+   if(!['email','sms'].includes(b.channel)||!String(b.recipient||'').trim()||!String(b.body||'').trim())return json(res,400,{error:'Channel, recipient and message body are required.'});
+   const configured=b.channel==='email'?!!process.env.RESEND_API_KEY:!!process.env.HUBTEL_CLIENT_ID&&!!process.env.HUBTEL_CLIENT_SECRET;
+   if(!configured)return json(res,503,{error:b.channel==='email'?'Email provider is not configured. Add RESEND_API_KEY.':'SMS provider is not configured. Add HUBTEL_CLIENT_ID and HUBTEL_CLIENT_SECRET.'});
+   const q=await pool.query("INSERT INTO communication_outbox(church_id,channel,recipient,subject,body,status,created_by) VALUES($1,$2,$3,$4,$5,'queued',$6) RETURNING id,channel,recipient,status,created_at",[user.church_id,b.channel,String(b.recipient).trim(),b.subject||null,String(b.body),user.id]);
+   return json(res,202,{message:q.rows[0],note:'Message queued. A provider worker still needs to deliver queued messages.'});
+  }
+
   const cfg=resourceConfig[action];
   if(cfg&&cfg.finance&&!['owner','admin','accountant'].includes(user.role))return json(res,403,{error:'You do not have permission to access finance records.'});
   if(cfg&&cfg.care&&!['owner','admin','pastor'].includes(user.role))return json(res,403,{error:'You do not have permission to access pastoral care records.'});
