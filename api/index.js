@@ -452,13 +452,16 @@ module.exports=async(req,res)=>{
    const b=await bodyOf(req),email=String(b.email||'').trim().toLowerCase(),role=String(b.role||'staff');
    if(!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email))return json(res,400,{error:'Enter a valid email address.'});
    if(!['admin','pastor','accountant','staff','viewer'].includes(role))return json(res,400,{error:'Choose a valid role.'});
-   if(role==='admin'&&user.role!=='owner')return json(res,403,{error:'Only the church owner can invite another administrator.'});
-   const existing=await pool.query("SELECT id FROM app_users WHERE lower(email)=lower($1)",[email]);
-   if(existing.rowCount){const m=await pool.query("SELECT id FROM church_memberships WHERE church_id=$1 AND user_id=$2",[user.church_id,existing.rows[0].id]);if(m.rowCount)return json(res,409,{error:'This person already belongs to this church. Update their role in the team list.'});}
-   const raw=token(),expires=new Date(Date.now()+7*86400000);
-   const q=await pool.query("INSERT INTO church_invitations(church_id,email,role,token_hash,expires_at,invited_by) VALUES($1,$2,$3,$4,$5,$6) RETURNING id,email,role,expires_at",[user.church_id,email,role,sha(raw),expires,user.id]);
-   await audit(pool,user.church_id,user.id,'team.invited','church_invitation',q.rows[0].id,{email,role});
-   return json(res,201,{invitation:q.rows[0],invite_token:raw,invite_url:'https://church-management-pro.vercel.app/?invite='+encodeURIComponent(raw),note:'Share this private invitation link with the invited person. It expires in 7 days.'});
+   if(role==='admin'&&user.role!=='owner')return json(res,403,{error:'Only the church owner can add another administrator.'});
+   const existing=await pool.query('SELECT id FROM app_users WHERE lower(email)=lower($1)',[email]);
+   if(!existing.rowCount)return json(res,404,{error:'This email has no registered Church Management Pro account yet. Ask the person to register first, then add them here.'});
+   const prior=await pool.query('SELECT id FROM church_memberships WHERE church_id=$1 AND user_id=$2',[user.church_id,existing.rows[0].id]);
+   if(prior.rowCount)return json(res,409,{error:'This person already belongs to this church.'});
+   const q=await pool.query("INSERT INTO church_memberships(church_id,user_id,role,status) VALUES($1,$2,$3,'active') RETURNING id,user_id,role,status,created_at",[user.church_id,existing.rows[0].id,role]);
+   const branch=await pool.query("SELECT id FROM branches WHERE church_id=$1 AND is_headquarters=true ORDER BY created_at LIMIT 1",[user.church_id]);
+   if(branch.rowCount)await pool.query("INSERT INTO branch_memberships(branch_id,user_id,role) VALUES($1,$2,$3) ON CONFLICT DO NOTHING",[branch.rows[0].id,existing.rows[0].id,role]);
+   await audit(pool,user.church_id,user.id,'team.member_added','church_membership',q.rows[0].id,{email,role});
+   return json(res,201,{membership:q.rows[0],message:'Existing account added to this church.'});
   }
   if(action==='team-role'&&method==='POST'){
    if(!isManager(user))return json(res,403,{error:'Administrator permission is required.'});
