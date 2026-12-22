@@ -241,6 +241,13 @@ async function settings(host){
   ]);
   const d=profile,people=team.members||[],invites=team.invitations||[],activeSessions=sessions.sessions||[],logs=auditData.entries||[];
   const currencies=['GHS','USD','GBP','EUR','NGN','AED'];
+  const peopleRows=people.map(x=>{
+   if(x.role==='owner'||x.user_id===me.id)return '<tr><td><b>'+esc(x.full_name)+'</b><small>'+esc(x.email)+'</small></td><td>'+esc(x.role)+'</td><td>'+esc(x.status)+'</td><td>Protected</td></tr>';
+   const roles=['pastor','accountant','staff','viewer'].concat(me.role==='owner'?['admin']:[]);
+   const options=roles.map(role=>'<option value="'+role+'" '+(x.role===role?'selected':'')+'>'+role+'</option>').join('');
+   return '<tr><td><b>'+esc(x.full_name)+'</b><small>'+esc(x.email)+'</small></td><td>'+esc(x.role)+'</td><td>'+esc(x.status)+'</td><td><select data-team-role="'+esc(x.id)+'">'+options+'</select> <button class="btn" data-team-toggle="'+esc(x.id)+'" data-next="'+(x.status==='active'?'suspended':'active')+'">'+(x.status==='active'?'Suspend':'Reactivate')+'</button> <button class="btn danger" data-team-remove="'+esc(x.id)+'">Remove</button></td></tr>';
+  }).join('')||'<tr><td colspan="4">No team members found.</td></tr>';
+
   host.innerHTML=`
    <div class="settings-intro"><div><span class="eyebrow">WORKSPACE CONTROL CENTRE</span><h2>Settings & administration</h2><p>Manage your church identity, team access, account security and activity records.</p></div><span class="settings-shield">⚙</span></div>
    <div class="settings-layout">
@@ -271,7 +278,7 @@ async function settings(host){
     </section>
     <section class="settings-card settings-wide"><div class="settings-cardhead"><span class="settings-icon">♙</span><div><h3>Team & access management</h3><p>Add registered accounts to this church and manage their church-level role and access.</p></div></div>
      ${canManage?`<form id="inviteForm" class="entryform"><div class="formgrid"><label class="field">Invite by email<input name="email" type="email" required placeholder="person@example.com"></label><label class="field">Role<select name="role"><option value="pastor">Pastor</option><option value="accountant">Accountant</option><option value="staff">Staff</option><option value="viewer">Viewer</option>${me.role==='owner'?'<option value="admin">Administrator</option>':''}</select></label></div><button class="btn">Add team member</button><div id="inviteMsg" class="settings-feedback" aria-live="polite"></div></form>`:'<p class="settings-hint">Only owners and administrators can manage team access.</p>'}
-     <div class="tablewrap"><table><thead><tr><th>Team member</th><th>Role</th><th>Status</th><th>Actions</th></tr></thead><tbody>${people.map(x=>'<tr><td><b>'+esc(x.full_name)+'</b><small>'+esc(x.email)+'</small></td><td>'+esc(x.role)+'</td><td>'+esc(x.status)+'</td><td>'+(x.role==='owner'||x.user_id===me.id?'Protected':('<select data-team-role="'+esc(x.id)+'"><option '+(x.role==='pastor'?'selected':'')+' value="pastor">Pastor</option><option '+(x.role==='accountant'?'selected':'')+' value="accountant">Accountant</option><option '+(x.role==='staff'?'selected':'')+' value="staff">Staff</option><option '+(x.role==='viewer'?'selected':'')+' value="viewer">Viewer</option>'+(me.role==='owner'?'<option '+(x.role==='admin'?'selected':'')+' value="admin">Administrator</option>':'')+'</select> <button class="btn" data-team-toggle="'+esc(x.id)+'" data-next="'+(x.status==='active'?'suspended':'active')+'">'+(x.status==='active'?'Suspend':'Reactivate')+'</button> <button class="btn danger" data-team-remove="'+esc(x.id)+'">Remove</button>')+'</td></tr>').join('')||'<tr><td colspan="4">No team members found.</td></tr>'}</tbody></table></div>
+     <div class="tablewrap"><table><thead><tr><th>Team member</th><th>Role</th><th>Status</th><th>Actions</th></tr></thead><tbody>${peopleRows}</tbody></table></div>
      <h3>Pending invitations (legacy)</h3><div class="tablewrap"><table><thead><tr><th>Email</th><th>Role</th><th>Expires</th></tr></thead><tbody>${invites.map(x=>'<tr><td>'+esc(x.email)+'</td><td>'+esc(x.role)+'</td><td>'+esc(new Date(x.expires_at).toLocaleString())+'</td></tr>').join('')||'<tr><td colspan="3">No pending invitations.</td></tr>'}</tbody></table></div>
     </section>
     <section class="settings-card settings-wide"><div class="settings-cardhead"><span class="settings-icon">🔐</span><div><h3>Active sessions</h3><p>Review signed-in sessions for this account and revoke sessions you no longer use.</p></div></div>
