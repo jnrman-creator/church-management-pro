@@ -439,17 +439,90 @@ module.exports=async(req,res)=>{
   }
 
 
+  if(action==='team'&&method==='GET'){
+   if(!isManager(user))return json(res,403,{error:'Administrator permission is required.'});
+   const q=await pool.query(`SELECT cm.id,cm.user_id,cm.role,cm.status,cm.created_at,u.full_name,u.email,
+     (SELECT COUNT(*)::int FROM user_sessions us WHERE us.user_id=u.id AND us.church_id=cm.church_id AND us.expires_at>NOW()) AS active_sessions
+     FROM church_memberships cm JOIN app_users u ON u.id=cm.user_id WHERE cm.church_id=$1 ORDER BY cm.created_at`,[user.church_id]);
+   const inv=await pool.query("SELECT id,email,role,expires_at,created_at FROM church_invitations WHERE church_id=$1 AND accepted_at IS NULL AND expires_at>NOW() ORDER BY created_at DESC",[user.church_id]);
+   return json(res,200,{members:q.rows,invitations:inv.rows});
+  }
+  if(action==='team'&&method==='POST'){
+   if(!isManager(user))return json(res,403,{error:'Administrator permission is required.'});
+   const b=await bodyOf(req),email=String(b.email||'').trim().toLowerCase(),role=String(b.role||'staff');
+   if(!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email))return json(res,400,{error:'Enter a valid email address.'});
+   if(!['admin','pastor','accountant','staff','viewer'].includes(role))return json(res,400,{error:'Choose a valid role.'});
+   if(role==='admin'&&user.role!=='owner')return json(res,403,{error:'Only the church owner can invite another administrator.'});
+   const existing=await pool.query("SELECT id FROM app_users WHERE lower(email)=lower($1)",[email]);
+   if(existing.rowCount){const m=await pool.query("SELECT id FROM church_memberships WHERE church_id=$1 AND user_id=$2",[user.church_id,existing.rows[0].id]);if(m.rowCount)return json(res,409,{error:'This person already belongs to this church. Update their role in the team list.'});}
+   const raw=token(),expires=new Date(Date.now()+7*86400000);
+   const q=await pool.query("INSERT INTO church_invitations(church_id,email,role,token_hash,expires_at,invited_by) VALUES($1,$2,$3,$4,$5,$6) RETURNING id,email,role,expires_at",[user.church_id,email,role,sha(raw),expires,user.id]);
+   await audit(pool,user.church_id,user.id,'team.invited','church_invitation',q.rows[0].id,{email,role});
+   return json(res,201,{invitation:q.rows[0],invite_token:raw,invite_url:'https://church-management-pro.vercel.app/?invite='+encodeURIComponent(raw),note:'Share this private invitation link with the invited person. It expires in 7 days.'});
+  }
+  if(action==='team-role'&&method==='POST'){
+   if(!isManager(user))return json(res,403,{error:'Administrator permission is required.'});
+   const b=await bodyOf(req),membershipId=String(b.membership_id||''),role=String(b.role||''),status=String(b.status||'active');
+   if(!['owner','admin','pastor','accountant','staff','viewer'].includes(role)||!['active','suspended'].includes(status))return json(res,400,{error:'Invalid role or status.'});
+   const q=await pool.query("SELECT id,user_id,role FROM church_memberships WHERE id=$1 AND church_id=$2",[membershipId,user.church_id]);
+   if(!q.rowCount)return json(res,404,{error:'Team member not found.'});
+   if(q.rows[0].role==='owner'||q.rows[0].user_id===user.id)return json(res,403,{error:'The church owner cannot be changed or suspended here.'});
+   if((role==='owner'||role==='admin'||q.rows[0].role==='admin')&&user.role!=='owner')return json(res,403,{error:'Only the church owner can change administrator access.'});
+   await pool.query('UPDATE church_memberships SET role=$1,status=$2 WHERE id=$3',[role,status,membershipId]);
+   if(status==='suspended')await pool.query('DELETE FROM user_sessions WHERE user_id=$1 AND church_id=$2',[q.rows[0].user_id,user.church_id]);
+   await audit(pool,user.church_id,user.id,'team.access_updated','church_membership',membershipId,{role,status});
+   return json(res,200,{ok:true});
+  }
+  if(action==='team-remove'&&method==='POST'){
+   if(!isManager(user))return json(res,403,{error:'Administrator permission is required.'});
+   const b=await bodyOf(req),membershipId=String(b.membership_id||'');
+   const q=await pool.query("SELECT id,user_id,role FROM church_memberships WHERE id=$1 AND church_id=$2",[membershipId,user.church_id]);
+   if(!q.rowCount)return json(res,404,{error:'Team member not found.'});
+   if(q.rows[0].role==='owner'||q.rows[0].user_id===user.id)return json(res,403,{error:'The owner cannot remove their own access.'});
+   if(q.rows[0].role==='admin'&&user.role!=='owner')return json(res,403,{error:'Only the owner can remove an administrator.'});
+   await pool.query("DELETE FROM church_memberships WHERE id=$1",[membershipId]);
+   await pool.query("DELETE FROM user_sessions WHERE user_id=$1 AND church_id=$2",[q.rows[0].user_id,user.church_id]);
+   await audit(pool,user.church_id,user.id,'team.removed','church_membership',membershipId);
+   return json(res,200,{ok:true});
+  }
+  if(action==='sessions'&&method==='GET'){
+   const q=await pool.query("SELECT id,created_at,expires_at,(token_hash=$1) AS current FROM user_sessions WHERE user_id=$2 AND church_id=$3 AND expires_at>NOW() ORDER BY created_at DESC",[sha(cookies(req)[COOKIE]||''),user.id,user.church_id]);
+   return json(res,200,{sessions:q.rows});
+  }
+  if(action==='sessions-revoke'&&method==='POST'){
+   const b=await bodyOf(req),id=String(b.session_id||'');
+   if(id==='all-others'){await pool.query("DELETE FROM user_sessions WHERE user_id=$1 AND church_id=$2 AND token_hash<>$3",[user.id,user.church_id,sha(cookies(req)[COOKIE]||'')]);}
+   else{await pool.query("DELETE FROM user_sessions WHERE id=$1 AND user_id=$2 AND church_id=$3 AND token_hash<>$4",[id,user.id,user.church_id,sha(cookies(req)[COOKIE]||'')]);}
+   await audit(pool,user.church_id,user.id,'security.sessions_revoked','user_session',null,{scope:id});
+   return json(res,200,{ok:true});
+  }
+  if(action==='password-change'&&method==='POST'){
+   const b=await bodyOf(req),current=String(b.current_password||''),next=String(b.new_password||'');
+   if(next.length<12)return json(res,400,{error:'New password must contain at least 12 characters.'});
+   const q=await pool.query('SELECT password_hash FROM app_users WHERE id=$1',[user.id]);
+   if(!q.rowCount||!await bcrypt.compare(current,q.rows[0].password_hash))return json(res,400,{error:'Current password is incorrect.'});
+   await pool.query('UPDATE app_users SET password_hash=$1 WHERE id=$2',[await bcrypt.hash(next,12),user.id]);
+   await pool.query('DELETE FROM user_sessions WHERE user_id=$1 AND church_id=$2 AND token_hash<>$3',[user.id,user.church_id,sha(cookies(req)[COOKIE]||'')]);
+   await audit(pool,user.church_id,user.id,'security.password_changed','app_user',user.id);
+   return json(res,200,{ok:true});
+  }
+  if(action==='audit'&&method==='GET'){
+   if(!isManager(user))return json(res,403,{error:'Administrator permission is required.'});
+   const q=await pool.query(`SELECT a.id,a.action,a.entity_type,a.entity_id,a.metadata,a.created_at,u.full_name,u.email
+     FROM audit_log a LEFT JOIN app_users u ON u.id=a.user_id WHERE a.church_id=$1 ORDER BY a.created_at DESC LIMIT 300`,[user.church_id]);
+   return json(res,200,{entries:q.rows});
+  }
   if(action==='profile'&&method==='GET'){
-   const q=await pool.query('SELECT id,name,currency,timezone FROM churches WHERE id=$1',[user.church_id]);
+   const q=await pool.query('SELECT id,name,currency,timezone,legal_name,email,phone,address,website,logo_url,country FROM churches WHERE id=$1',[user.church_id]);
    return json(res,200,{church:q.rows[0]||{id:user.church_id,name:user.church_name,currency:'GHS',timezone:'Africa/Accra'},user:{id:user.id,email:user.email,full_name:user.full_name,role:user.role}});
   }
   if(action==='profile'&&method==='POST'){
    if(!isManager(user))return json(res,403,{error:'Administrator permission is required.'});
-   const b=await bodyOf(req),name=String(b.name||'').trim(),currency=String(b.currency||'GHS').toUpperCase(),timezone=String(b.timezone||'Africa/Accra').trim();
+   const b=await bodyOf(req),name=String(b.name||'').trim(),currency=String(b.currency||'GHS').toUpperCase(),timezone=String(b.timezone||'Africa/Accra').trim(),legal=String(b.legal_name||'').trim(),email=String(b.email||'').trim(),phone=String(b.phone||'').trim(),address=String(b.address||'').trim(),website=String(b.website||'').trim(),logo=String(b.logo_url||'').trim();
    if(!name)return json(res,400,{error:'Church name is required.'});
    if(!['GHS','USD','GBP','EUR','NGN','AED'].includes(currency))return json(res,400,{error:'Choose a supported currency.'});
    try{new Intl.DateTimeFormat('en',{timeZone:timezone});}catch{return json(res,400,{error:'Enter a valid timezone, for example Africa/Accra.'});}
-   const q=await pool.query('UPDATE churches SET name=$1,currency=$2,timezone=$3,updated_at=NOW() WHERE id=$4 RETURNING id,name,currency,timezone',[name,currency,timezone,user.church_id]);
+   if(logo&&!/^https:\\/\\//i.test(logo))return json(res,400,{error:'Logo must use a secure https URL.'});\n   const q=await pool.query('UPDATE churches SET name=$1,currency=$2,timezone=$3,legal_name=$4,email=$5,phone=$6,address=$7,website=$8,logo_url=$9,updated_at=NOW() WHERE id=$10 RETURNING id,name,currency,timezone,legal_name,email,phone,address,website,logo_url,country',[name,currency,timezone,legal,email,phone,address,website,logo||null,user.church_id]);
    await audit(pool,user.church_id,user.id,'church.profile_updated','church',user.church_id,{currency,timezone});
    return json(res,200,{church:q.rows[0]});
   }
