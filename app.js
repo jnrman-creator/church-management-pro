@@ -202,8 +202,28 @@ async function childCheckinPage(host){
 }
 
 async function dashboard(host){
- try{const d=await api('summary');host.innerHTML='<div class="metricgrid"><div class="metriccard"><span>Church members</span><strong>'+Number(d.members||0).toLocaleString()+'</strong><small>Active church records</small></div><div class="metriccard"><span>Contributions</span><strong>'+(d.financeVisible?money(d.income):'Restricted')+'</strong><small>Total recorded giving</small></div><div class="metriccard"><span>Expenses</span><strong>'+(d.financeVisible?money(d.expenses):'Restricted')+'</strong><small>Recorded expenses</small></div><div class="metriccard"><span>Upcoming events</span><strong>'+Number(d.upcomingEvents||0).toLocaleString()+'</strong><small>Scheduled from today</small></div></div><div class="panel welcome"><div><span class="eyebrow">CHURCH WORKSPACE</span><h2>Welcome back, '+esc(me.full_name.split(' ')[0])+'</h2><p>Manage people, services, giving and ministry operations from one secure workspace.</p></div><div class="welcomeicon">✦</div></div><div class="quickgrid">'+pages.filter(p=>p.action&&allowed(p)).slice(0,8).map(p=>'<button class="quick" data-quick="'+esc(p.name)+'"><span>'+p.icon+'</span><b>'+esc(p.name)+'</b><small>Open module →</small></button>').join('')+'</div>';
- host.querySelectorAll('[data-quick]').forEach(b=>b.onclick=()=>openPage(b.dataset.quick));
+ try{
+  const d=await api('summary');
+  const shortcuts=['Members','Contributions','Attendance','Events','Accounting','Households','Ministry Groups','Volunteers'];
+  const chosen=shortcuts.map(n=>pages.find(p=>p.name===n)).filter(p=>p&&allowed(p));
+  const actions=[
+   {icon:'♙',title:'Review your member register',detail:'Keep member information and household records organised.',page:'Members'},
+   {icon:'✓',title:'Prepare for the next service',detail:'Open attendance and keep service records up to date.',page:'Attendance'},
+   {icon:'₵',title:'Review church finances',detail:'View giving, expenses and accounting activity.',page:'Accounting'}
+  ].filter(x=>allowed(pages.find(p=>p.name===x.page)||{}));
+  host.innerHTML=
+   '<section class="executive-hero"><div class="executive-hero-copy"><span class="eyebrow">CHURCH MANAGEMENT · OVERVIEW</span><h2>Good day, '+esc((me.full_name||'there').split(' ')[0])+'.</h2><p>Your church workspace brings people, stewardship and ministry operations together. Here is a quick overview of the information currently recorded.</p></div><div class="hero-mark">✦</div></section>'+
+   '<div class="metricgrid">'+
+    '<div class="metriccard"><div class="metricicon">♙</div><span>Church members</span><strong>'+Number(d.members||0).toLocaleString()+'</strong><small>Member records in your workspace</small></div>'+
+    '<div class="metriccard"><div class="metricicon">₵</div><span>Total recorded giving</span><strong>'+(d.financeVisible?money(d.income):'Restricted')+'</strong><small>Recorded contributions</small></div>'+
+    '<div class="metriccard"><div class="metricicon">↗</div><span>Recorded expenses</span><strong>'+(d.financeVisible?money(d.expenses):'Restricted')+'</strong><small>Expenses entered in the system</small></div>'+
+    '<div class="metriccard"><div class="metricicon">▣</div><span>Upcoming events</span><strong>'+Number(d.upcomingEvents||0).toLocaleString()+'</strong><small>Scheduled future events</small></div>'+
+   '</div>'+
+   '<div class="workspace-section"><div><h2>Workspace shortcuts</h2><p>Go directly to the tools your team uses most.</p></div></div>'+
+   '<div class="quickgrid">'+chosen.map(p=>'<button class="quick" data-quick="'+esc(p.name)+'"><span>'+p.icon+'</span><b>'+esc(p.name)+'</b><small>Open workspace →</small></button>').join('')+'</div>'+
+   '<div class="dashboard-lower"><section class="dashboard-card"><h3>Suggested next actions</h3><p class="sub">Useful places to continue managing your church.</p><div class="action-list">'+actions.map(a=>'<button class="action-row" data-quick="'+esc(a.page)+'" style="width:100%;text-align:left;cursor:pointer"><span class="action-symbol">'+a.icon+'</span><span><b>'+esc(a.title)+'</b><small>'+esc(a.detail)+'</small></span><span class="action-arrow">→</span></button>').join('')+'</div></section>'+
+   '<section class="dashboard-card"><h3>Workspace snapshot</h3><p class="sub">A quick view of the current setup.</p><div class="action-list"><div class="action-row"><span class="action-symbol">⌂</span><span><b>'+esc(me.church_name||'Church workspace')+'</b><small>Current church account</small></span></div><div class="action-row"><span class="action-symbol">♙</span><span><b>'+esc(me.full_name||'Signed-in user')+'</b><small>'+esc(me.role||'User')+' access</small></span></div><div class="action-row"><span class="action-symbol">◎</span><span><b>'+esc(me.currency||'GHS')+'</b><small>Workspace currency</small></span></div></div><div class="dashboard-note"><b>Keep your records current</b><p>Update attendance, member details and financial entries regularly so your reports reflect the latest information.</p></div></section></div>';
+  host.querySelectorAll('[data-quick]').forEach(b=>b.onclick=()=>openPage(b.dataset.quick));
  }catch(e){host.innerHTML='<div class="panel error">'+esc(e.message)+'</div>';}
 }
 async function settings(host){
