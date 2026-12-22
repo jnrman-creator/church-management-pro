@@ -52,6 +52,34 @@
 @media(max-width:1050px){.quickgrid{grid-template-columns:repeat(3,minmax(0,1fr))}.dashboard-lower{grid-template-columns:1fr}}
 @media(max-width:700px){.main{padding:17px}.executive-hero{padding:23px}.executive-hero .hero-mark{display:none}.quickgrid{grid-template-columns:repeat(2,minmax(0,1fr))}.metricgrid{gap:10px}.metriccard{padding:16px}.metriccard strong{font-size:22px}.top{padding-bottom:15px}}
 
+
+/* Smooth, consistent motion across the workspace */
+html{scroll-behavior:smooth}
+body{overflow-x:hidden}
+@keyframes cmpFadeUp{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:translateY(0)}}
+@keyframes cmpFadeIn{from{opacity:0}to{opacity:1}}
+@keyframes cmpAuthIn{from{opacity:0;transform:translateY(18px)}to{opacity:1;transform:translateY(0)}}
+#content>*{animation:cmpFadeUp .42s cubic-bezier(.2,.7,.2,1) both}
+#content>*:nth-child(2){animation-delay:.045s}
+#content>*:nth-child(3){animation-delay:.09s}
+#content>*:nth-child(4){animation-delay:.135s}
+.auth-visual{animation:cmpFadeIn .65s ease both}
+.auth-forminner{animation:cmpAuthIn .55s cubic-bezier(.2,.7,.2,1) both}
+.auth-copy h2{animation:cmpAuthIn .65s .08s both}
+.auth-copy p{animation:cmpAuthIn .65s .16s both}
+.navitem,.btn,.quick,.action-row,.metriccard,.panel,.dashboard-card{transition:transform .22s cubic-bezier(.2,.7,.2,1),box-shadow .22s ease,border-color .22s ease,background-color .22s ease,color .22s ease}
+.navitem:hover{transform:translateX(3px)}
+.btn{transition:transform .18s ease,box-shadow .18s ease,background .18s ease}
+.btn:hover{transform:translateY(-2px);box-shadow:0 8px 18px #2b175326}
+.btn:active,.quick:active,.navitem:active{transform:scale(.98)}
+button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid #9b82ed;outline-offset:3px}
+.field input,.field select,.field textarea{transition:border-color .2s ease,box-shadow .2s ease,background .2s ease}
+.panel:hover,.dashboard-card:hover{box-shadow:0 10px 30px #2a1b5710}
+.entryform{animation:cmpFadeUp .28s ease both}
+table tbody tr{transition:background-color .16s ease}
+table tbody tr:hover{background:#f8f5ff}
+.auth-formside .btn:hover{transform:translateY(-2px);box-shadow:0 12px 24px #6544c53b}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
 </style></head><body>
 <div id="auth" class="auth">
 <section class="auth-visual" aria-label="Church Management Pro">
