@@ -212,7 +212,7 @@ module.exports=(req,res)=>requestScope.run({},async()=>{
    const reference=String(event.data?.reference||'');if(!reference)return json(res,400,{error:'Missing payment reference.'});
    const client=await pool.connect();
    try{await client.query('BEGIN');
-    const tx=await client.query('SELECT * FROM payment_transactions WHERE reference=$1 FOR UPDATE',[reference]);
+    const tx=await client.query('SELECT * FROM public.cmp_paystack_payment_lookup($1)',[reference]);
     if(!tx.rowCount){await client.query('ROLLBACK');return json(res,404,{error:'Payment reference not found.'});}
     const payment=tx.rows[0];
     await client.query("SELECT set_config('app.church_id',$1,true)",[payment.church_id]);
