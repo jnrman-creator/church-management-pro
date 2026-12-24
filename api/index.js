@@ -128,7 +128,7 @@ module.exports=async(req,res)=>{
    const mfa=await pool.query('SELECT enabled_at FROM user_mfa WHERE user_id=$1',[user.id]);
    if(mfa.rows[0]?.enabled_at){
     const challenge=token();
-    await pool.query("INSERT INTO mfa_login_challenges(token_hash,user_id,expires_at) VALUES($1,$2,NOW()+INTERVAL '5 minutes')",[sha(challenge),user.id]);
+    await pool.query("INSERT INTO mfa_login_challenges(token_hash,user_id,expires_at,rate_key) VALUES($1,$2,NOW()+INTERVAL '5 minutes',$3)",[sha(challenge),user.id,key]);
     delete user.password_hash;
     return json(res,202,{mfa_required:true,challenge_token:challenge,message:'Enter the six-digit code from your authenticator app.'});
    }
@@ -157,6 +157,7 @@ module.exports=async(req,res)=>{
     if(!q.rowCount){await client.query('ROLLBACK');return json(res,401,{error:'Account access is no longer active.'});}
     const raw=token();await client.query("INSERT INTO user_sessions(user_id,church_id,token_hash,expires_at) VALUES($1,$2,$3,NOW()+($4::text||' days')::interval)",[q.rows[0].id,q.rows[0].church_id,sha(raw),SESSION_DAYS]);
     await client.query('DELETE FROM mfa_login_challenges WHERE user_id=$1',[q.rows[0].id]);
+    if(ch.rows[0].rate_key)await client.query('DELETE FROM auth_rate_limits WHERE rate_key=$1',[ch.rows[0].rate_key]);
     await client.query('COMMIT');return json(res,200,{user:q.rows[0]},{'Set-Cookie':cookieHeader(raw,SESSION_DAYS*86400)});
    }catch(e){await client.query('ROLLBACK');throw e;}finally{client.release();}
   }
