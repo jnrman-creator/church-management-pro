@@ -61,6 +61,7 @@ function allowed(p){return !(p.finance&&!['owner','admin','accountant'].includes
 function showAuth(register){
  $('auth').classList.remove('hidden');$('app').classList.add('hidden');
  $('loginForm').classList.toggle('hidden',!!register);$('registerForm').classList.toggle('hidden',!register);
+ if($('mfaLogin')){$('mfaLogin').classList.add('hidden');$('mfaLoginCode').value='';$('loginBtn').disabled=false;pendingMfaToken=null;}
  $('authNotice').classList.add('hidden');$('authNotice').textContent='';
 }
 function nav(){
