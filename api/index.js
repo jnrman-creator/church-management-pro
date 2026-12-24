@@ -10,9 +10,9 @@ const pool = new Pool({
   connectionTimeoutMillis: 10000
 });
 const COOKIE = 'cmp_session';
-const SESSION_DAYS = 14;
+const SESSION_DAYS = 7;
 const json = (res, status, body, extra = {}) => {
-  res.writeHead(status, {'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff',...extra});
+  res.writeHead(status, {'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY','Referrer-Policy':'strict-origin-when-cross-origin','Permissions-Policy':'camera=(), microphone=(), geolocation=()','Strict-Transport-Security':'max-age=63072000; includeSubDomains; preload',...extra});
   res.end(JSON.stringify(body));
 };
 const sha = value => crypto.createHash('sha256').update(value).digest('hex');
@@ -77,7 +77,7 @@ module.exports=async(req,res)=>{
   if(!process.env.DATABASE_URL)throw new Error('Database is not configured');
   const method=req.method||'GET';
   const action=new URL(req.url,'https://app.invalid').searchParams.get('action')||'';
-  if(['POST','PUT','PATCH','DELETE'].includes(method)&&!sameOrigin(req))return json(res,403,{error:'Origin not allowed'});
+  if(['POST','PUT','PATCH','DELETE'].includes(method)&&action!=='paystack-webhook'){if(!req.headers.origin||!sameOrigin(req))return json(res,403,{error:'A valid same-origin request is required.'});}
   if(action==='health'&&method==='GET'){await pool.query('SELECT 1');return json(res,200,{ok:true,service:'church-management-pro'});}
   if(action==='register'&&method==='POST'){
    const b=await bodyOf(req),church=String(b.churchName||'').trim(),name=String(b.fullName||'').trim(),email=String(b.email||'').trim().toLowerCase(),password=String(b.password||'');
@@ -139,6 +139,7 @@ module.exports=async(req,res)=>{
    if(a.length!==b.length||!crypto.timingSafeEqual(a,b))return json(res,401,{error:'Invalid webhook signature.'});
    let event;try{event=JSON.parse(raw.toString('utf8'));}catch{return json(res,400,{error:'Invalid webhook JSON.'});}
    if(event.event!=='charge.success')return json(res,200,{received:true,ignored:true});
+   if(String(event.data?.status||'').toLowerCase()!=='success')return json(res,400,{error:'Payment event is not marked successful.'});
    const reference=String(event.data?.reference||'');if(!reference)return json(res,400,{error:'Missing payment reference.'});
    const client=await pool.connect();
    try{await client.query('BEGIN');
@@ -422,11 +423,12 @@ module.exports=async(req,res)=>{
    if(!['owner','admin','accountant'].includes(user.role))return json(res,403,{error:'Finance permission is required.'});
    if(!process.env.PAYSTACK_SECRET_KEY)return json(res,503,{error:'Paystack is not configured. Add PAYSTACK_SECRET_KEY in Vercel project settings.'});
    const b=await bodyOf(req),amount=Number(b.amount),email=String(b.email||'').trim().toLowerCase();
-   if(!Number.isFinite(amount)||amount<=0||Math.round(amount*100)!==amount*100||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))return json(res,400,{error:'Enter a valid amount and donor email.'});
+   if(!Number.isFinite(amount)||amount<=0||amount>1000000||Math.round(amount*100)!==amount*100||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))return json(res,400,{error:'Enter a valid amount up to GHS 1,000,000 and donor email.'});
+   const rateKey='paystack:'+user.id;const rate=await pool.query(\`INSERT INTO auth_rate_limits(rate_key,attempts,window_started) VALUES($1,1,NOW()) ON CONFLICT(rate_key) DO UPDATE SET attempts=CASE WHEN auth_rate_limits.window_started<NOW()-INTERVAL '15 minutes' THEN 1 ELSE auth_rate_limits.attempts+1 END,window_started=CASE WHEN auth_rate_limits.window_started<NOW()-INTERVAL '15 minutes' THEN NOW() ELSE auth_rate_limits.window_started END RETURNING attempts\`,[rateKey]);if(rate.rows[0].attempts>10)return json(res,429,{error:'Too many checkout attempts. Please try again later.'});
    if(b.member_id){const m=await pool.query('SELECT 1 FROM members WHERE id=$1 AND church_id=$2',[b.member_id,user.church_id]);if(!m.rowCount)return json(res,400,{error:'Invalid member.'});}
    if(b.fund_id){const f=await pool.query('SELECT 1 FROM funds WHERE id=$1 AND church_id=$2',[b.fund_id,user.church_id]);if(!f.rowCount)return json(res,400,{error:'Invalid fund.'});}
    const reference='CMP-'+crypto.randomBytes(12).toString('hex').toUpperCase();
-   const origin='https://'+String(req.headers.host||'church-management-pro.vercel.app');
+   const origin='https://church-management-pro.vercel.app';
    const response=await fetch('https://api.paystack.co/transaction/initialize',{method:'POST',headers:{Authorization:'Bearer '+process.env.PAYSTACK_SECRET_KEY,'Content-Type':'application/json'},body:JSON.stringify({email,amount:Math.round(amount*100),currency:'GHS',reference,callback_url:origin+'/?payment=return',metadata:{church_id:user.church_id,member_id:b.member_id||null,fund_id:b.fund_id||null}})});
    const payload=await response.json();
    if(!response.ok||!payload.status||!payload.data?.authorization_url)return json(res,502,{error:payload.message||'Paystack could not initialize checkout.'});
