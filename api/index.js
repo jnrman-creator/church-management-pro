@@ -32,6 +32,12 @@ const decryptField = row => {
   decipher.setAuthTag(Buffer.from(row.auth_tag,'base64'));
   return Buffer.concat([decipher.update(Buffer.from(row.ciphertext,'base64')),decipher.final()]).toString('utf8');
 };
+const b32chars='ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+const base32Encode=buf=>{let bits=0,value=0,out='';for(const byte of buf){value=(value<<8)|byte;bits+=8;while(bits>=5){out+=b32chars[(value>>>(bits-5))&31];bits-=5;}}if(bits)out+=b32chars[(value<<(5-bits))&31];return out;};
+const base32Decode=str=>{let bits=0,value=0,out=[];for(const ch of String(str).toUpperCase().replace(/=+$/,'')){const n=b32chars.indexOf(ch);if(n<0)throw new Error('Invalid authenticator secret');value=(value<<5)|n;bits+=5;if(bits>=8){out.push((value>>>(bits-8))&255);bits-=8;}}return Buffer.from(out);};
+const totpCode=(secret,at=Date.now())=>{const counter=Math.floor(at/30000),buf=Buffer.alloc(8);buf.writeBigUInt64BE(BigInt(counter));const h=crypto.createHmac('sha1',base32Decode(secret)).update(buf).digest(),offset=h[h.length-1]&15;const n=(h.readUInt32BE(offset)&0x7fffffff)%1000000;return String(n).padStart(6,'0');};
+const verifyTotp=(secret,code)=>/^\d{6}$/.test(String(code||''))&&[-1,0,1].some(step=>totpCode(secret,Date.now()+step*30000)===String(code));
+const makeTotpSecret=()=>base32Encode(crypto.randomBytes(20));
 const cookies = req => Object.fromEntries((req.headers.cookie || '').split(';').map(v=>v.trim()).filter(Boolean).map(v=>{const i=v.indexOf('=');return [v.slice(0,i),decodeURIComponent(v.slice(i+1))];}));
 const cookieHeader = (value, maxAge) => `${COOKIE}=${value}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${maxAge}`;
 const sameOrigin = req => {const origin=req.headers.origin;if(!origin)return true;try{return new URL(origin).host===req.headers.host;}catch{return false;}};
@@ -119,11 +125,72 @@ module.exports=async(req,res)=>{
       JOIN churches c ON c.id=cm.church_id WHERE lower(u.email)=lower($1) ORDER BY cm.created_at LIMIT 1`,[email]);
    const user=q.rows[0],ok=user&&await bcrypt.compare(password,user.password_hash);
    if(!ok)return json(res,401,{error:'Invalid email or password.'});
+   const mfa=await pool.query('SELECT enabled_at FROM user_mfa WHERE user_id=$1',[user.id]);
+   if(mfa.rows[0]?.enabled_at){
+    const challenge=token();
+    await pool.query("INSERT INTO mfa_login_challenges(token_hash,user_id,expires_at) VALUES($1,$2,NOW()+INTERVAL '5 minutes')",[sha(challenge),user.id]);
+    delete user.password_hash;
+    return json(res,202,{mfa_required:true,challenge_token:challenge,message:'Enter the six-digit code from your authenticator app.'});
+   }
    const raw=token();
    await pool.query("INSERT INTO user_sessions(user_id,church_id,token_hash,expires_at) VALUES($1,$2,$3,NOW()+($4::text||' days')::interval)",[user.id,user.church_id,sha(raw),SESSION_DAYS]);
    await pool.query('DELETE FROM auth_rate_limits WHERE rate_key=$1',[key]);
    delete user.password_hash;
    return json(res,200,{user},{'Set-Cookie':cookieHeader(raw,SESSION_DAYS*86400)});
+  }
+  if(action==='mfa-verify-login'&&method==='POST'){
+   const b=await bodyOf(req),challenge=String(b.challenge_token||''),code=String(b.code||'');
+   if(!challenge||!/^\d{6}$/.test(code))return json(res,400,{error:'Enter the six-digit authenticator code.'});
+   const client=await pool.connect();
+   try{
+    await client.query('BEGIN');
+    const ch=await client.query('SELECT * FROM mfa_login_challenges WHERE token_hash=$1 AND expires_at>NOW() FOR UPDATE',[sha(challenge)]);
+    if(!ch.rowCount||ch.rows[0].attempts>=5){await client.query('ROLLBACK');return json(res,401,{error:'This sign-in challenge has expired. Sign in again.'});}
+    const m=await client.query('SELECT * FROM user_mfa WHERE user_id=$1 AND enabled_at IS NOT NULL',[ch.rows[0].user_id]);
+    if(!m.rowCount){await client.query('DELETE FROM mfa_login_challenges WHERE id=$1',[ch.rows[0].id]);await client.query('COMMIT');return json(res,401,{error:'Multi-factor setup is unavailable. Sign in again.'});}
+    const secret=decryptField({ciphertext:m.rows[0].secret_ciphertext,nonce:m.rows[0].secret_nonce,auth_tag:m.rows[0].secret_auth_tag});
+    if(!verifyTotp(secret,code)){await client.query('UPDATE mfa_login_challenges SET attempts=attempts+1 WHERE id=$1',[ch.rows[0].id]);await client.query('COMMIT');return json(res,401,{error:'Incorrect authenticator code.'});}
+    const q=await client.query(`SELECT u.id,u.email,u.full_name,cm.church_id,c.name AS church_name,cm.role,
+      (SELECT bm.branch_id FROM branch_memberships bm WHERE bm.user_id=u.id AND bm.branch_id IN (SELECT id FROM branches WHERE church_id=cm.church_id) ORDER BY bm.created_at LIMIT 1) AS branch_id
+      FROM app_users u JOIN church_memberships cm ON cm.user_id=u.id AND cm.status='active' JOIN churches c ON c.id=cm.church_id
+      WHERE u.id=$1 ORDER BY cm.created_at LIMIT 1`,[ch.rows[0].user_id]);
+    if(!q.rowCount){await client.query('ROLLBACK');return json(res,401,{error:'Account access is no longer active.'});}
+    const raw=token();await client.query("INSERT INTO user_sessions(user_id,church_id,token_hash,expires_at) VALUES($1,$2,$3,NOW()+($4::text||' days')::interval)",[q.rows[0].id,q.rows[0].church_id,sha(raw),SESSION_DAYS]);
+    await client.query('DELETE FROM mfa_login_challenges WHERE user_id=$1',[q.rows[0].id]);
+    await client.query('COMMIT');return json(res,200,{user:q.rows[0]},{'Set-Cookie':cookieHeader(raw,SESSION_DAYS*86400)});
+   }catch(e){await client.query('ROLLBACK');throw e;}finally{client.release();}
+  }
+  if(action==='mfa-status'&&method==='GET'){
+   const q=await pool.query('SELECT enabled_at FROM user_mfa WHERE user_id=$1',[user.id]);
+   return json(res,200,{enabled:!!q.rows[0]?.enabled_at});
+  }
+  if(action==='mfa-setup'&&method==='POST'){
+   const q=await pool.query('SELECT enabled_at FROM user_mfa WHERE user_id=$1',[user.id]);
+   if(q.rows[0]?.enabled_at)return json(res,409,{error:'Multi-factor authentication is already enabled.'});
+   const secret=makeTotpSecret(),encrypted=encryptField(secret);
+   await pool.query(`INSERT INTO user_mfa(user_id,secret_ciphertext,secret_nonce,secret_auth_tag,enabled_at,updated_at)
+     VALUES($1,$2,$3,$4,NULL,NOW()) ON CONFLICT(user_id) DO UPDATE SET secret_ciphertext=EXCLUDED.secret_ciphertext,secret_nonce=EXCLUDED.secret_nonce,secret_auth_tag=EXCLUDED.secret_auth_tag,enabled_at=NULL,updated_at=NOW()`,
+     [user.id,encrypted.ciphertext,encrypted.nonce,encrypted.auth_tag]);
+   const label=encodeURIComponent('Church Management Pro:'+user.email);
+   return json(res,200,{secret,otpauth_url:'otpauth://totp/'+label+'?secret='+secret+'&issuer=Church%20Management%20Pro&algorithm=SHA1&digits=6&period=30'});
+  }
+  if(action==='mfa-enable'&&method==='POST'){
+   const b=await bodyOf(req),q=await pool.query('SELECT * FROM user_mfa WHERE user_id=$1',[user.id]);
+   if(!q.rowCount)return json(res,400,{error:'Start multi-factor setup first.'});
+   const secret=decryptField({ciphertext:q.rows[0].secret_ciphertext,nonce:q.rows[0].secret_nonce,auth_tag:q.rows[0].secret_auth_tag});
+   if(!verifyTotp(secret,b.code))return json(res,400,{error:'Authenticator code is not valid. Check your device time and try again.'});
+   await pool.query('UPDATE user_mfa SET enabled_at=COALESCE(enabled_at,NOW()),updated_at=NOW() WHERE user_id=$1',[user.id]);
+   await audit(pool,user.church_id,user.id,'security.mfa_enabled','user',user.id);
+   return json(res,200,{enabled:true,message:'Multi-factor authentication is enabled.'});
+  }
+  if(action==='mfa-disable'&&method==='POST'){
+   const b=await bodyOf(req),q=await pool.query('SELECT * FROM user_mfa WHERE user_id=$1 AND enabled_at IS NOT NULL',[user.id]);
+   if(!q.rowCount)return json(res,400,{error:'Multi-factor authentication is not enabled.'});
+   const secret=decryptField({ciphertext:q.rows[0].secret_ciphertext,nonce:q.rows[0].secret_nonce,auth_tag:q.rows[0].secret_auth_tag});
+   if(!verifyTotp(secret,b.code))return json(res,400,{error:'Authenticator code is not valid.'});
+   await pool.query('DELETE FROM user_mfa WHERE user_id=$1',[user.id]);
+   await audit(pool,user.church_id,user.id,'security.mfa_disabled','user',user.id);
+   return json(res,200,{enabled:false,message:'Multi-factor authentication is disabled.'});
   }
   if(action==='logout'&&method==='POST'){
    const raw=cookies(req)[COOKIE];if(raw)await pool.query('DELETE FROM user_sessions WHERE token_hash=$1',[sha(raw)]);
