@@ -82,13 +82,18 @@ async function audit(client, churchId, userId, action, entityType, entityId, met
 async function getSession(req) {
   const raw=cookies(req)[COOKIE]; if(!raw)return null;
   const q=await pool.query(
-    `SELECT s.id AS session_id,s.expires_at,u.id,u.email,u.full_name,u.is_platform_admin,
+    `WITH session_row AS MATERIALIZED (
+       SELECT id AS session_id,user_id,church_id,expires_at FROM user_sessions WHERE token_hash=$1 AND expires_at>NOW()
+     ), context AS MATERIALIZED (
+       SELECT set_config('app.church_id',church_id::text,true) AS applied FROM session_row
+     )
+     SELECT sr.session_id,sr.expires_at,u.id,u.email,u.full_name,u.is_platform_admin,
             c.id AS church_id,c.name AS church_name,cm.role,
             (SELECT bm.branch_id FROM branch_memberships bm JOIN branches bb ON bb.id=bm.branch_id WHERE bm.user_id=u.id AND bb.church_id=c.id ORDER BY bm.created_at LIMIT 1) AS branch_id
-     FROM user_sessions s JOIN app_users u ON u.id=s.user_id
-     JOIN church_memberships cm ON cm.user_id=u.id AND cm.church_id=s.church_id AND cm.status='active'
-     JOIN churches c ON c.id=cm.church_id
-     WHERE s.token_hash=$1 AND s.expires_at>NOW() LIMIT 1`,[sha(raw)]);
+     FROM session_row sr CROSS JOIN context
+     JOIN app_users u ON u.id=sr.user_id
+     JOIN church_memberships cm ON cm.user_id=u.id AND cm.church_id=sr.church_id AND cm.status='active'
+     JOIN churches c ON c.id=cm.church_id LIMIT 1`,[sha(raw)]);
   return q.rows[0]||null;
 }
 const isManager = u => ['owner','admin'].includes(u.role);
@@ -152,10 +157,14 @@ module.exports=(req,res)=>requestScope.run({},async()=>{
     ON CONFLICT(rate_key) DO UPDATE SET attempts=CASE WHEN auth_rate_limits.window_started<NOW()-INTERVAL '15 minutes' THEN 1 ELSE auth_rate_limits.attempts+1 END,
     window_started=CASE WHEN auth_rate_limits.window_started<NOW()-INTERVAL '15 minutes' THEN NOW() ELSE auth_rate_limits.window_started END RETURNING attempts`,[key]);
    if(lim.rows[0].attempts>8)return json(res,429,{error:'Too many login attempts. Try again later.'});
-   const q=await pool.query(`SELECT u.id,u.email,u.full_name,u.password_hash,cm.church_id,c.name AS church_name,cm.role,
-      (SELECT bm.branch_id FROM branch_memberships bm WHERE bm.user_id=u.id AND bm.branch_id IN (SELECT id FROM branches WHERE church_id=cm.church_id) ORDER BY bm.created_at LIMIT 1) AS branch_id
+   const q=await pool.query(`WITH selected AS MATERIALIZED (
+      SELECT u.id,u.email,u.full_name,u.password_hash,cm.church_id,c.name AS church_name,cm.role
       FROM app_users u JOIN church_memberships cm ON cm.user_id=u.id AND cm.status='active'
-      JOIN churches c ON c.id=cm.church_id WHERE lower(u.email)=lower($1) ORDER BY cm.created_at LIMIT 1`,[email]);
+      JOIN churches c ON c.id=cm.church_id WHERE lower(u.email)=lower($1) ORDER BY cm.created_at LIMIT 1
+    ), context AS MATERIALIZED (SELECT set_config('app.church_id',church_id::text,true) AS applied FROM selected)
+    SELECT selected.*,(SELECT bm.branch_id FROM branch_memberships bm JOIN branches bb ON bb.id=bm.branch_id
+      WHERE bm.user_id=selected.id AND bb.church_id=selected.church_id ORDER BY bm.created_at LIMIT 1) AS branch_id
+    FROM selected CROSS JOIN context`,[email]);
    const user=q.rows[0],ok=user&&await bcrypt.compare(password,user.password_hash);
    if(!ok)return json(res,401,{error:'Invalid email or password.'});
    const mfa=await pool.query('SELECT enabled_at FROM user_mfa WHERE user_id=$1',[user.id]);
@@ -183,10 +192,14 @@ module.exports=(req,res)=>requestScope.run({},async()=>{
     if(!m.rowCount){await client.query('DELETE FROM mfa_login_challenges WHERE id=$1',[ch.rows[0].id]);await client.query('COMMIT');return json(res,401,{error:'Multi-factor setup is unavailable. Sign in again.'});}
     const secret=decryptField({ciphertext:m.rows[0].secret_ciphertext,nonce:m.rows[0].secret_nonce,auth_tag:m.rows[0].secret_auth_tag});
     if(!verifyTotp(secret,code)){await client.query('UPDATE mfa_login_challenges SET attempts=attempts+1 WHERE id=$1',[ch.rows[0].id]);await client.query('COMMIT');return json(res,401,{error:'Incorrect authenticator code.'});}
-    const q=await client.query(`SELECT u.id,u.email,u.full_name,cm.church_id,c.name AS church_name,cm.role,
-      (SELECT bm.branch_id FROM branch_memberships bm WHERE bm.user_id=u.id AND bm.branch_id IN (SELECT id FROM branches WHERE church_id=cm.church_id) ORDER BY bm.created_at LIMIT 1) AS branch_id
+    const q=await client.query(`WITH selected AS MATERIALIZED (
+      SELECT u.id,u.email,u.full_name,cm.church_id,c.name AS church_name,cm.role
       FROM app_users u JOIN church_memberships cm ON cm.user_id=u.id AND cm.status='active' JOIN churches c ON c.id=cm.church_id
-      WHERE u.id=$1 ORDER BY cm.created_at LIMIT 1`,[ch.rows[0].user_id]);
+      WHERE u.id=$1 ORDER BY cm.created_at LIMIT 1
+    ), context AS MATERIALIZED (SELECT set_config('app.church_id',church_id::text,true) AS applied FROM selected)
+    SELECT selected.*,(SELECT bm.branch_id FROM branch_memberships bm JOIN branches bb ON bb.id=bm.branch_id
+      WHERE bm.user_id=selected.id AND bb.church_id=selected.church_id ORDER BY bm.created_at LIMIT 1) AS branch_id
+    FROM selected CROSS JOIN context`,[ch.rows[0].user_id]);
     if(!q.rowCount){await client.query('ROLLBACK');return json(res,401,{error:'Account access is no longer active.'});}
     const raw=token();await client.query("INSERT INTO user_sessions(user_id,church_id,token_hash,expires_at) VALUES($1,$2,$3,NOW()+($4::text||' days')::interval)",[q.rows[0].id,q.rows[0].church_id,sha(raw),SESSION_DAYS]);
     await client.query('DELETE FROM mfa_login_challenges WHERE user_id=$1',[q.rows[0].id]);
