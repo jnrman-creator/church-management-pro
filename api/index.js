@@ -9,6 +9,38 @@ const pool = new Pool({
   idleTimeoutMillis: 10000,
   connectionTimeoutMillis: 10000
 });
+const { AsyncLocalStorage } = require('async_hooks');
+const requestScope = new AsyncLocalStorage();
+const rawPoolConnect = pool.connect.bind(pool);
+const rawPoolQuery = pool.query.bind(pool);
+pool.query = (...args) => {
+  const scope=requestScope.getStore();
+  if(!scope?.churchId)return rawPoolQuery(...args);
+  return rawPoolConnect().then(async client=>{
+    try{
+      await client.query('BEGIN');
+      await client.query("SELECT set_config('app.church_id',$1,true)",[scope.churchId]);
+      const result=await client.query(...args);
+      await client.query('COMMIT');
+      return result;
+    }catch(error){await client.query('ROLLBACK').catch(()=>{});throw error;}
+    finally{client.release();}
+  });
+};
+pool.connect = async (...args) => {
+  const client=await rawPoolConnect(...args),rawQuery=client.query.bind(client);
+  let inTransaction=false;
+  client.query=(...qargs)=>{
+    const scope=requestScope.getStore();
+    if(!scope?.churchId)return rawQuery(...qargs);
+    const sql=typeof qargs[0]==='string'?qargs[0].trim().toUpperCase():'';
+    if(sql.startsWith('BEGIN'))return rawQuery(...qargs).then(async result=>{inTransaction=true;await rawQuery("SELECT set_config('app.church_id',$1,true)",[scope.churchId]);return result;});
+    if(sql.startsWith('COMMIT')||sql.startsWith('ROLLBACK'))return rawQuery(...qargs).then(result=>{inTransaction=false;return result;});
+    if(inTransaction)return rawQuery("SELECT set_config('app.church_id',$1,true)",[scope.churchId]).then(()=>rawQuery(...qargs));
+    return rawQuery('BEGIN').then(()=>rawQuery("SELECT set_config('app.church_id',$1,true)",[scope.churchId])).then(()=>rawQuery(...qargs)).then(async result=>{await rawQuery('COMMIT');return result;}).catch(async error=>{await rawQuery('ROLLBACK').catch(()=>{});throw error;});
+  };
+  return client;
+};
 const COOKIE = 'cmp_session';
 const SESSION_DAYS = 7;
 const json = (res, status, body, extra = {}) => {
@@ -78,7 +110,7 @@ const resourceConfig = {
   pledges:{table:'pledges',select:'*',fields:['member_id','fund_id','amount','due_date','status','notes'],required:['amount'],finance:true,noBranch:true},
   attendance:{table:'attendance_sessions',select:'*',fields:['service_name','service_date','notes','branch_id'],required:['service_name','service_date']}
 };
-module.exports=async(req,res)=>{
+module.exports=(req,res)=>requestScope.run({},async()=>{
  try {
   if(!process.env.DATABASE_URL)throw new Error('Database is not configured');
   const method=req.method||'GET';
@@ -96,6 +128,7 @@ module.exports=async(req,res)=>{
     const u=await client.query('INSERT INTO app_users(full_name,email,password_hash) VALUES($1,$2,$3) RETURNING id,email,full_name',[name,email,await bcrypt.hash(password,12)]);
     const base=slugify(church),slug=base+'-'+crypto.randomBytes(3).toString('hex');
     const c=await client.query('INSERT INTO churches(name,slug) VALUES($1,$2) RETURNING id,name',[church,slug]);
+    await client.query("SELECT set_config('app.church_id',$1,true)",[c.rows[0].id]);
     await client.query(`INSERT INTO chart_accounts(church_id,code,name,account_type,is_system)
       VALUES($1,'1000','Cash on Hand','asset',true),($1,'1010','Bank Account','asset',true),($1,'1020','Mobile Money','asset',true),
       ($1,'1200','Accounts Receivable','asset',true),($1,'2000','Accounts Payable','liability',true),($1,'2100','Restricted Funds Held','liability',true),
@@ -182,6 +215,7 @@ module.exports=async(req,res)=>{
     const tx=await client.query('SELECT * FROM payment_transactions WHERE reference=$1 FOR UPDATE',[reference]);
     if(!tx.rowCount){await client.query('ROLLBACK');return json(res,404,{error:'Payment reference not found.'});}
     const payment=tx.rows[0];
+    await client.query("SELECT set_config('app.church_id',$1,true)",[payment.church_id]);
     if(payment.status==='success'){await client.query('COMMIT');return json(res,200,{received:true,duplicate:true});}
     if(Number(event.data.amount)!==Math.round(Number(payment.amount)*100)||String(event.data.currency||'').toUpperCase()!==String(payment.currency).toUpperCase()){await client.query('ROLLBACK');return json(res,400,{error:'Payment amount or currency does not match.'});}
     const c=await client.query("INSERT INTO contributions(church_id,member_id,fund_id,amount,currency,payment_method,reference,received_at) VALUES($1,$2,$3,$4,$5,'paystack',$6,NOW()) RETURNING id",[payment.church_id,payment.member_id,payment.fund_id,payment.amount,payment.currency,reference]);
@@ -199,6 +233,7 @@ module.exports=async(req,res)=>{
   const user=await getSession(req);
   if(action==='me'&&method==='GET')return user?json(res,200,{user}):json(res,401,{error:'Not signed in'});
   if(!user)return json(res,401,{error:'Authentication required'});
+  requestScope.enterWith({churchId:user.church_id});
   if(action==='mfa-status'&&method==='GET'){
    const q=await pool.query('SELECT enabled_at FROM user_mfa WHERE user_id=$1',[user.id]);
    return json(res,200,{enabled:!!q.rows[0]?.enabled_at});
@@ -748,4 +783,4 @@ module.exports=async(req,res)=>{
   }
   return json(res,404,{error:'Unknown action or method'});
  }catch(error){console.error('Church Management Pro API error:',error);return json(res,500,{error:'Server error'});}
-};
+});
