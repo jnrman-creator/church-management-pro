@@ -4,7 +4,7 @@ const $=id=>document.getElementById(id);function readUiPrefs(){try{return Object
 function writeUiPrefs(p){try{localStorage.setItem('cmp_ui_preferences',JSON.stringify(p));}catch(e){}}
 function applyUiPrefs(p){const b=document.body;b.classList.toggle('cmp-dark',p.theme==='dark');b.classList.toggle('cmp-compact',!!p.compact);b.dataset.accent=p.accent||'violet';}
 
-let me=null, active='Dashboard', records=[];
+let me=null, active='Dashboard', records=[], pendingMfaToken=null;
 applyUiPrefs(readUiPrefs());
 const money=n=>new Intl.NumberFormat('en-GH',{style:'currency',currency:(me&&me.currency)||'GHS',maximumFractionDigits:2}).format(Number(n||0));
 const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -309,6 +309,12 @@ async function settings(host){
      <div class="settings-detail"><small>ACCESS ROLE</small><b class="role-pill">${esc(d.user.role||'user')}</b></div>
      <form id="passwordForm" class="entryform"><h3>Change password</h3><label class="field">Current password<input name="current_password" type="password" required autocomplete="current-password"></label><label class="field">New password<input name="new_password" type="password" minlength="12" required autocomplete="new-password"></label><button class="btn">Update password</button><div id="passwordMsg" class="settings-feedback" aria-live="polite"></div></form>
     </section>
+    <section class="settings-card settings-wide"><div class="settings-cardhead"><span class="settings-icon">🔐</span><div><h3>Multi-factor authentication</h3><p>Protect sign-ins with a six-digit code from an authenticator app.</p></div></div>
+     <p id="mfaState" class="settings-hint">Checking multi-factor status…</p>
+     <div id="mfaSetupArea" class="hidden"><p>Scan the QR code by adding this secret manually in Google Authenticator, Microsoft Authenticator or another TOTP app.</p><p><b>Setup secret</b></p><code id="mfaSecret" style="display:block;overflow-wrap:anywhere;padding:12px;background:#f5f2fb;border-radius:9px"></code><p><b>Authenticator URI</b></p><code id="mfaUri" style="display:block;overflow-wrap:anywhere;padding:12px;background:#f5f2fb;border-radius:9px"></code></div>
+     <div id="mfaActionArea"><button class="btn" id="mfaStart">Set up authenticator</button></div>
+     <div id="mfaFeedback" class="settings-feedback" aria-live="polite"></div>
+    </section>
     <section class="settings-card settings-wide"><div class="settings-cardhead"><span class="settings-icon">♙</span><div><h3>Team & access management</h3><p>Add registered accounts to this church and manage their church-level role and access.</p></div></div>
      ${canManage?`<form id="inviteForm" class="entryform"><div class="formgrid"><label class="field">Invite by email<input name="email" type="email" required placeholder="person@example.com"></label><label class="field">Role<select name="role"><option value="pastor">Pastor</option><option value="accountant">Accountant</option><option value="staff">Staff</option><option value="viewer">Viewer</option>${me.role==='owner'?'<option value="admin">Administrator</option>':''}</select></label></div><button class="btn">Add team member</button><div id="inviteMsg" class="settings-feedback" aria-live="polite"></div></form>`:'<p class="settings-hint">Only owners and administrators can manage team access.</p>'}
      <div class="tablewrap"><table><thead><tr><th>Team member</th><th>Role</th><th>Status</th><th>Actions</th></tr></thead><tbody>${peopleRows}</tbody></table></div>
@@ -335,12 +341,28 @@ async function settings(host){
   host.querySelectorAll('[data-revoke]').forEach(el=>el.onclick=async()=>{try{await api('sessions-revoke','POST',{session_id:el.dataset.revoke});await settings(host);}catch(err){alert(err.message);}});
   $('revokeOthers').onclick=async()=>{if(!confirm('Sign out all other sessions for this account?'))return;try{await api('sessions-revoke','POST',{session_id:'all-others'});await settings(host);}catch(err){alert(err.message);}};
   $('passwordForm').onsubmit=async e=>{e.preventDefault();const f=e.target,box=$('passwordMsg');try{await api('password-change','POST',{current_password:f.elements.current_password.value,new_password:f.elements.new_password.value});box.textContent='Password updated. Other sessions have been signed out.';box.className='settings-feedback success';f.reset();}catch(err){box.textContent=err.message;box.className='settings-feedback error';}};
+  const mfaState=await api('mfa-status');
+  const stateBox=$('mfaState'),actionBox=$('mfaActionArea'),setupBox=$('mfaSetupArea'),feedback=$('mfaFeedback');
+  const showMfaState=enabled=>{stateBox.textContent=enabled?'Multi-factor authentication is enabled for this account.':'Multi-factor authentication is not enabled.';actionBox.innerHTML=enabled?'<label class="field">Authenticator code<input id="mfaDisableCode" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="000000"></label><button class="btn secondary" id="mfaDisable">Disable MFA</button>':'<button class="btn" id="mfaStart">Set up authenticator</button>';const start=$('mfaStart');if(start)start.onclick=async()=>{try{const x=await api('mfa-setup','POST',{});setupBox.classList.remove('hidden');$('mfaSecret').textContent=x.secret;$('mfaUri').textContent=x.otpauth_url;actionBox.innerHTML='<label class="field">Enter the six-digit code from your authenticator<input id="mfaEnableCode" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="000000"></label><button class="btn" id="mfaEnable">Verify and enable MFA</button>';feedback.textContent='Save this secret in your authenticator app before continuing.';feedback.className='settings-feedback';$('mfaEnable').onclick=async()=>{try{await api('mfa-enable','POST',{code:$('mfaEnableCode').value});setupBox.classList.add('hidden');feedback.textContent='MFA is enabled. Future sign-ins require your authenticator code.';feedback.className='settings-feedback success';showMfaState(true);}catch(err){feedback.textContent=err.message;feedback.className='settings-feedback error';}};}catch(err){feedback.textContent=err.message;feedback.className='settings-feedback error';}};
+   const disable=$('mfaDisable');if(disable)disable.onclick=async()=>{try{await api('mfa-disable','POST',{code:$('mfaDisableCode').value});feedback.textContent='MFA has been disabled.';feedback.className='settings-feedback success';showMfaState(false);}catch(err){feedback.textContent=err.message;feedback.className='settings-feedback error';}};};
+  showMfaState(mfaState.enabled);
  }catch(e){host.innerHTML='<div class="panel error">'+esc(e.message)+'</div>';}
 }
 
 $('showRegister').onclick=e=>{e.preventDefault();showAuth(true);};
 $('showLogin').onclick=e=>{e.preventDefault();showAuth(false);};
-$('loginBtn').onclick=async()=>{try{const d=await api('login','POST',{email:$('loginEmail').value,password:$('loginPassword').value});me=d.user;frame();openPage('Dashboard');}catch(e){$('authNotice').textContent=e.message;$('authNotice').classList.remove('hidden');}};
+$('loginBtn').onclick=async()=>{
+ try{
+  const d=await api('login','POST',{email:$('loginEmail').value,password:$('loginPassword').value});
+  if(d.mfa_required){pendingMfaToken=d.challenge_token;$('mfaLogin').classList.remove('hidden');$('loginBtn').disabled=true;$('authNotice').textContent='Password accepted. Enter your authenticator code to finish signing in.';$('authNotice').classList.remove('hidden');return;}
+  me=d.user;frame();openPage('Dashboard');
+ }catch(e){$('authNotice').textContent=e.message;$('authNotice').classList.remove('hidden');}
+};
+$('mfaLoginBtn').onclick=async()=>{
+ try{const d=await api('mfa-verify-login','POST',{challenge_token:pendingMfaToken,code:$('mfaLoginCode').value});pendingMfaToken=null;me=d.user;frame();openPage('Dashboard');}
+ catch(e){$('authNotice').textContent=e.message;$('authNotice').classList.remove('hidden');}
+};
+
 $('registerBtn').onclick=async()=>{try{const d=await api('register','POST',{churchName:$('churchName').value,fullName:$('fullName').value,email:$('registerEmail').value,password:$('registerPassword').value});me=d.user;frame();openPage('Dashboard');}catch(e){$('authNotice').textContent=e.message;$('authNotice').classList.remove('hidden');}};
 $('logoutBtn').onclick=async()=>{try{await api('logout','POST',{});}finally{me=null;showAuth(false);}};
 (async()=>{try{const d=await api('me');me=d.user;frame();openPage('Dashboard');}catch(e){showAuth(false);}})();
