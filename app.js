@@ -74,7 +74,7 @@ function frame(){
  nav();
 }
 function fieldHtml(f){
- const key=f[0],label=f[1],type=f[2],required=f[3]===1;
+ const key=f[0],type=f[2],required=f[3]===1;let label=f[1];if(label.includes('(GHS)'))label=label.replace('(GHS)','('+(me&&me.currency||'GHS')+')');
  if(type==='select'&&Array.isArray(f[3]))return '<label class="field">'+esc(label)+'<select name="'+key+'" '+(required?'required':'')+'>'+f[3].map(v=>'<option value="'+esc(v)+'">'+esc(v)+'</option>').join('')+'</select></label>';
  if(type==='members'||type==='funds')return '<label class="field">'+esc(label)+'<select name="'+key+'"><option value="">Not specified</option></select></label>';
  if(type==='textarea')return '<label class="field">'+esc(label)+'<textarea name="'+key+'" rows="3" '+(required?'required':'')+'></textarea></label>';
