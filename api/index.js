@@ -348,6 +348,16 @@ module.exports=async(req,res)=>{
    await audit(pool,user.church_id,user.id,'child.checked_out','child_checkin',q.rows[0].id);
    return json(res,200,{checkin:q.rows[0]});
   }
+  if(action==='accounting-accounts'&&method==='POST'){
+   if(!['owner','admin','accountant'].includes(user.role))return json(res,403,{error:'Finance permission is required.'});
+   const b=await bodyOf(req),code=String(b.code||'').trim().toUpperCase(),name=String(b.name||'').trim(),type=String(b.account_type||'');
+   if(!/^[A-Z0-9-]{2,20}$/.test(code)||!name||name.length>120||!['asset','liability','equity','income','expense'].includes(type))return json(res,400,{error:'Enter a valid account code, name and account type.'});
+   try{
+    const q=await pool.query('INSERT INTO chart_accounts(church_id,code,name,account_type,is_system,is_active) VALUES($1,$2,$3,$4,FALSE,TRUE) RETURNING id,code,name,account_type,is_system,is_active',[user.church_id,code,name,type]);
+    await audit(pool,user.church_id,user.id,'account.created','chart_account',q.rows[0].id,{code,type});
+    return json(res,201,{account:q.rows[0]});
+   }catch(e){if(e.code==='23505')return json(res,409,{error:'That account code already exists in this church.'});throw e;}
+  }
   if(action==='accounting-accounts'&&method==='GET'){
    if(!['owner','admin','accountant'].includes(user.role))return json(res,403,{error:'Finance permission is required.'});
    const q=await pool.query('SELECT id,code,name,account_type,is_system,is_active FROM chart_accounts WHERE church_id=$1 ORDER BY code',[user.church_id]);
@@ -446,8 +456,8 @@ module.exports=async(req,res)=>{
    if(!isManager(user))return json(res,403,{error:'Administrator permission is required.'});
    const b=await bodyOf(req),channel=String(b.channel||''),recipient=String(b.recipient||'').trim(),messageBody=String(b.body||'').trim(),subject=String(b.subject||'').trim();
    if(!['email','sms'].includes(channel)||!recipient||!messageBody)return json(res,400,{error:'Channel, recipient and message body are required.'});
-   if(channel==='email'&&(!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(recipient)||!subject))return json(res,400,{error:'Enter a valid email address and email subject.'});
-   if(channel==='sms'&&!/^\\+?[0-9]{9,15}$/.test(recipient.replace(/[\\s()-]/g,'')))return json(res,400,{error:'Enter a valid phone number with country code, e.g. 233XXXXXXXXX.'});
+   if(channel==='email'&&(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(recipient)||!subject))return json(res,400,{error:'Enter a valid email address and email subject.'});
+   if(channel==='sms'&&!/^\+?[0-9]{9,15}$/.test(recipient.replace(/[\s()-]/g,'')))return json(res,400,{error:'Enter a valid phone number with country code, e.g. 233XXXXXXXXX.'});
    const configured=channel==='email'?!!process.env.RESEND_API_KEY&&!!process.env.RESEND_FROM_EMAIL:!!process.env.HUBTEL_SMS_CLIENT_ID&&!!process.env.HUBTEL_SMS_CLIENT_SECRET&&!!process.env.HUBTEL_SMS_SENDER_ID;
    if(!configured)return json(res,503,{error:channel==='email'?'Email delivery is not configured. Add RESEND_API_KEY and RESEND_FROM_EMAIL in Vercel.':'SMS delivery is not configured. Add HUBTEL_SMS_CLIENT_ID, HUBTEL_SMS_CLIENT_SECRET and HUBTEL_SMS_SENDER_ID in Vercel.'});
    const q=await pool.query("INSERT INTO communication_outbox(church_id,channel,recipient,subject,body,status,created_by) VALUES($1,$2,$3,$4,$5,'queued',$6) RETURNING id,channel,recipient,status,created_at",[user.church_id,channel,recipient,subject||null,messageBody,user.id]);
@@ -460,7 +470,7 @@ module.exports=async(req,res)=>{
      if(!sent.ok||!payload.id)throw new Error(payload.message||payload.error||('Email provider rejected the request (HTTP '+sent.status+').'));
      providerId=payload.id;
     }else{
-     const phone=recipient.replace(/[\\s()-]/g,'').replace(/^\\+/,'');
+     const phone=recipient.replace(/[\s()-]/g,'').replace(/^\+/,'');
      const auth=Buffer.from(process.env.HUBTEL_SMS_CLIENT_ID+':'+process.env.HUBTEL_SMS_CLIENT_SECRET).toString('base64');
      const sent=await fetch('https://sms.hubtel.com/v1/messages/send',{method:'POST',headers:{Authorization:'Basic '+auth,'Content-Type':'application/json'},body:JSON.stringify({From:process.env.HUBTEL_SMS_SENDER_ID,To:phone,Content:messageBody})});
      const payload=await sent.json().catch(()=>({}));
@@ -490,7 +500,7 @@ module.exports=async(req,res)=>{
   if(action==='team'&&method==='POST'){
    if(!isManager(user))return json(res,403,{error:'Administrator permission is required.'});
    const b=await bodyOf(req),email=String(b.email||'').trim().toLowerCase(),role=String(b.role||'staff');
-   if(!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email))return json(res,400,{error:'Enter a valid email address.'});
+   if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))return json(res,400,{error:'Enter a valid email address.'});
    if(!['admin','pastor','accountant','staff','viewer'].includes(role))return json(res,400,{error:'Choose a valid role.'});
    if(role==='admin'&&user.role!=='owner')return json(res,403,{error:'Only the church owner can add another administrator.'});
    const existing=await pool.query('SELECT id FROM app_users WHERE lower(email)=lower($1)',[email]);
@@ -629,7 +639,7 @@ module.exports=async(req,res)=>{
   }
   if(cfg&&method==='POST'){
    const b=await bodyOf(req);
-   if(action==='members'&&b.full_name&&!b.first_name){const parts=String(b.full_name).trim().split(/\\s+/);b.first_name=parts.shift();b.last_name=parts.join(' ')||'-';}
+   if(action==='members'&&b.full_name&&!b.first_name){const parts=String(b.full_name).trim().split(/\s+/);b.first_name=parts.shift();b.last_name=parts.join(' ')||'-';}
    if(action==='members'&&!b.first_name)return json(res,400,{error:'Member name is required'});
    for(const f of cfg.required)if(b[f]===undefined||b[f]===null||b[f]==='')return json(res,400,{error:f+' is required'});
    let branchId=b.branch_id||user.branch_id||null;
